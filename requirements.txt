@@ -1,0 +1,26 @@
+
+fastapi
+uvicorn[standard]
+
+# Database
+sqlalchemy
+psycopg[binary]
+alembic
+pymongo
+
+# Redis and background jobs
+redis
+rq
+
+# Validation and configuration
+pydantic
+pydantic-settings
+python-multipart
+
+# Testing
+pytest
+pytest-cov
+httpx
+
+# Code quality
+ruff
