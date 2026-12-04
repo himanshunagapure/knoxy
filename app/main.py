@@ -7,6 +7,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.organizations import router as organizations_router
 from app.api.v1.health import router as health_router
+from app.api.v1.memberships import router as memberships_router
 
 #Application factory pattern
 def create_app() -> FastAPI:
@@ -33,6 +34,11 @@ def create_app() -> FastAPI:
 
     app.include_router(
         organizations_router,
+        prefix="/api/v1/auth",
+    )
+
+    app.include_router(
+        memberships_router,
         prefix="/api/v1/auth",
     )
 

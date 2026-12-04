@@ -13,6 +13,15 @@ def get_organization_by_slug(db: Session, slug: str):
 
     return db.scalar(statement)
 
+def get_organization_by_id(
+    db: Session,
+    org_id,
+):
+    statement = select(Organization).where(
+        Organization.id == org_id
+    )
+
+    return db.scalar(statement)
 
 def create_organization(
     db: Session,
