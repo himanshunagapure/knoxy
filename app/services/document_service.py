@@ -31,6 +31,8 @@ from app.repositories.document_version_repository import (
     create_document_version,
 )
 
+from app.repositories.audit_repository import create_audit_log
+
 from app.core.storage import (
     save_uploaded_file,
     delete_stored_file,
@@ -119,7 +121,7 @@ async def upload_document(
         # Flush generates the document ID before commit.
         db.flush()
 
-        # 2. Save the actual file.
+        # 2. Save the uploaded file.
         storage_path, size_bytes = await save_uploaded_file(
             upload_file=upload_file,
             org_id=org_id,
@@ -144,17 +146,33 @@ async def upload_document(
         # Document.version is currently the version count.
         document.version = version_number
 
-        # 4. Commit both database records together.
+        # 4. Create audit record in the same transaction.
+        create_audit_log(
+            db=db,
+            org_id=org_id,
+            user_id=current_user.id,
+            action="document.uploaded",
+            resource="document",
+            resource_id=str(document.id),
+            detail={
+                "title": document.title,
+                "file_type": document.file_type,
+                "version": version_number,
+                "size_bytes": size_bytes,
+            },
+        )
+
+        # 5. Commit both database records together.
         db.commit()
         db.refresh(document)
 
         return document
 
     except Exception:
-        # 5. Roll back database changes.
+        # 6. Roll back database changes.
         db.rollback()
 
-        # 6. Remove the file if it was already stored.
+        # 6. Remove the stored file if the database transaction fails/ already saved.
         if storage_path is not None:
             try:
                 delete_stored_file(storage_path)
@@ -186,6 +204,20 @@ def create_document(
             created_by=current_user.id,
             idempotency_key=idempotency_key,
         )
+
+        create_audit_log(
+            db=db,
+            org_id=org_id,
+            user_id=current_user.id,
+            action="document.created",
+            resource="document",
+            resource_id=str(document.id),
+            detail={
+                "title": document.title,
+                "file_type": document.file_type,
+            },
+        )
+
         db.commit()
         db.refresh(document)
         return document
@@ -243,10 +275,25 @@ def update_document(
             db, document_id, org_id
         )
 
+        old_title = document.title
+
         document = repo_update_document(
             db=db,
             document=document,
             title=title,
+        )
+
+        create_audit_log(
+            db=db,
+            org_id=org_id,
+            user_id=current_user.id,
+            action="document.updated",
+            resource="document",
+            resource_id=str(document.id),
+            detail={
+                "old_title": old_title,
+                "new_title": document.title,
+            },
         )
 
         db.commit()
@@ -273,6 +320,23 @@ def delete_document(
             db, document_id, org_id
         )
 
+        # Capture details before deleting the document.
+        document_details = {
+            "title": document.title,
+            "file_type": document.file_type,
+            "version": document.version,
+        }
+
+        create_audit_log(
+            db=db,
+            org_id=org_id,
+            user_id=current_user.id,
+            action="document.deleted",
+            resource="document",
+            resource_id=str(document.id),
+            detail=document_details,
+        )
+        
         repo_delete_document(db, document)
         db.commit()
 
