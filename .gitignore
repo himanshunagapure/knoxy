@@ -15,3 +15,5 @@ htmlcov/
 *.log
 .DS_Store
 
+# Uploaded document files
+storage/documents/

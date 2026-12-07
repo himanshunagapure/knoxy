@@ -1,6 +1,6 @@
 import os
 from dotenv import load_dotenv
-
+from pathlib import Path
 load_dotenv()
 
 
@@ -32,5 +32,12 @@ class Settings:
         self.refresh_token_expire_days: int = int(
             os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7")
         )
+
+        # File storage configuration
+        self.storage_dir: Path = Path(
+            os.getenv("STORAGE_DIR", "storage/documents")
+        ).resolve()
+        #20 MB limit
+        self.max_upload_size: int = 20 * 1024 * 1024
 
 settings = Settings()
