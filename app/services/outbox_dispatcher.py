@@ -2,10 +2,12 @@ import logging
 from uuid import UUID
 
 from redis.exceptions import RedisError
+from rq import Retry, Callback
 from rq.exceptions import DuplicateJobError
 
 from app.core.queue import document_ingestion_queue
 from app.core.postgres import SessionLocal
+from app.workers.ingest import on_ingestion_failure
 
 from app.repositories.outbox_repository import (
     claim_pending_events,
@@ -21,6 +23,8 @@ MAX_PUBLISH_ATTEMPTS = 5
 OUTBOX_BATCH_SIZE = 10
 OUTBOX_LOCK_SECONDS = 60
 
+# RQ retries the initial execution up to three additional times.
+INGESTION_RETRY = Retry(max=3, interval=[10, 30, 60])
 
 EVENT_HANDLERS = {
     "document.uploaded": "app.workers.ingest.process_document",
@@ -37,24 +41,25 @@ def enqueue_event(event: dict) -> None:
 
     event_id = event["id"]
     event_type = event["event_type"]
-
     job_function = EVENT_HANDLERS.get(event_type)
 
     if job_function is None:
-        raise ValueError(
-            f"Unsupported outbox event type: {event_type}"
-        )
+        raise ValueError(f"Unsupported outbox event type: {event_type}")
 
     job_id = f"outbox-{event_id}"
+    payload = dict(event["payload"])
+    payload["_outbox_event_id"] = str(event_id)
 
     try:
         document_ingestion_queue.enqueue(
             job_function,
-            event["payload"],
+            payload,
             job_id=job_id,
-            job_timeout=300,
+            job_timeout=1200,
             result_ttl=86400,
             failure_ttl=604800,
+            retry=INGESTION_RETRY,
+            on_failure=Callback(on_ingestion_failure),
         )
 
     except DuplicateJobError:

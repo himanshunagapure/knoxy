@@ -41,6 +41,7 @@ def get_mongo_collection(collection_name: str):
     allowed_collections = {
         "chunks",
         "processing_results",
+        "dead_letters",
     }
 
     if collection_name not in allowed_collections:
@@ -126,7 +127,11 @@ def create_mongodb_indexes() -> None:
         ],
         index_name="uq_processing_results_org_document",
     )
-
+    _ensure_unique_index(
+        "dead_letters",
+        [("event_id", ASCENDING)],
+        "uq_dead_letters_event_id",
+    )
     print("MongoDB indexes initialized successfully!")
 
 # ---------------------------------------------------------

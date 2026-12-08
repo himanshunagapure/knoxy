@@ -1,27 +1,227 @@
 import logging
+from datetime import datetime, timezone
+from uuid import UUID
+
+from app.core.postgres import SessionLocal
+from app.core.worker_lock import (
+    acquire_document_lock,
+    release_document_lock,
+)
+from app.repositories.document_processing_repository import (
+    get_document_processing_context,
+    update_document_processing_status,
+)
+from app.repositories.mongo.chunk_repository import save_document_chunks
+from app.repositories.mongo.processing_result_repository import (
+    get_processing_result,
+    save_processing_result,
+)
+from app.repositories.mongo.dead_letter_repository import save_dead_letter
+from app.services.chunking_service import chunk_text, count_tokens
+from app.services.document_extraction_service import extract_document_text
 
 
 logger = logging.getLogger(__name__)
 
 
-def process_document(payload: dict) -> None:
+class IngestionPayloadError(ValueError):
+    pass
+
+
+class DocumentVersionNotFound(LookupError):
+    pass
+
+
+def _parse_payload(payload: dict) -> tuple[UUID, UUID, int, str | None]:
+    if not isinstance(payload, dict):
+        raise IngestionPayloadError("Ingestion payload must be an object.")
+
+    try:
+        org_id = UUID(str(payload["org_id"]))
+        document_id = UUID(str(payload["document_id"]))
+        version = int(payload["version"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise IngestionPayloadError(
+            "Payload must contain valid org_id, document_id and version."
+        ) from exc
+
+    if version < 1:
+        raise IngestionPayloadError("Document version must be >= 1.")
+
+    event_id = payload.get("_outbox_event_id")
+    return org_id, document_id, version, str(event_id) if event_id else None
+
+
+def _set_status(org_id: UUID, document_id: UUID, status: str) -> None:
+    with SessionLocal() as db:
+        update_document_processing_status(
+            db=db,
+            org_id=org_id,
+            document_id=document_id,
+            status=status,
+        )
+        db.commit()
+
+
+def process_document(payload: dict) -> dict:
     """
-    Document ingestion job entry point.
-
-    Text extraction and MongoDB chunk storage will be implemented
-    in M4.4-M4.6.
-
-    This guard prevents an unfinished job from being reported
-    as successfully processed.
+    Full ingestion pipeline:
+    PostgreSQL metadata -> extraction -> LangChain chunks -> MongoDB -> ready.
+    RQ retries raised exceptions; terminal failures are handled by the callback.
     """
+    org_id, document_id, version, event_id = _parse_payload(payload)
 
-    logger.warning(
-        "Document ingestion received, but processing is not "
-        "implemented yet. Payload document_id=%s",
-        payload.get("document_id") if isinstance(payload, dict) else None,
-    )
+    lock = acquire_document_lock(org_id, document_id, version)
+    if lock is None:
+        logger.info(
+            "Ingestion already running; duplicate job skipped "
+            "(org=%s document=%s version=%s)",
+            org_id, document_id, version,
+        )
+        return {
+            "status": "skipped",
+            "reason": "already_processing",
+            "document_id": str(document_id),
+            "version": version,
+        }
 
-    raise NotImplementedError(
-        "Document ingestion is not implemented yet. "
-        "Complete M4.4-M4.6 before processing ingestion jobs."
-    )
+    try:
+        # A completed result for this exact version makes a repeated job a no-op.
+        existing_result = get_processing_result(org_id, document_id)
+        if (
+            existing_result
+            and existing_result.get("status") == "completed"
+            and int(existing_result.get("version", 0)) == version
+        ):
+            _set_status(org_id, document_id, "ready")
+            return {
+                "status": "skipped",
+                "reason": "already_completed",
+                "document_id": str(document_id),
+                "version": version,
+            }
+
+        # Read authoritative path and file type from PostgreSQL.
+        with SessionLocal() as db:
+            context = get_document_processing_context(
+                db=db,
+                org_id=org_id,
+                document_id=document_id,
+                version=version,
+            )
+
+        if context is None:
+            raise DocumentVersionNotFound(
+                "Document/version was not found in this organization."
+            )
+
+        _set_status(org_id, document_id, "processing")
+
+        extracted_text = extract_document_text(
+            storage_path=context["storage_path"],
+            file_type=context["file_type"],
+        )
+        chunks = chunk_text(extracted_text)
+
+        if not chunks:
+            raise ValueError("Document extraction produced no text chunks.")
+
+        saved_count = save_document_chunks(
+            org_id=org_id,
+            document_id=document_id,
+            version=version,
+            chunks=chunks,
+        )
+
+        total_tokens = count_tokens(extracted_text)
+
+        # Save completion metadata before exposing the document as ready.
+        save_processing_result(
+            org_id,
+            document_id,
+            {
+                "status": "completed",
+                "event_id": event_id,
+                "version": version,
+                "file_type": context["file_type"],
+                "character_count": len(extracted_text),
+                "token_count": total_tokens,
+                "chunk_count": saved_count,
+                "completed_at": datetime.now(timezone.utc),
+                "error": None,
+            },
+        )
+
+        _set_status(org_id, document_id, "ready")
+
+        logger.info(
+            "Document ingestion completed: org=%s document=%s "
+            "version=%s chunks=%s",
+            org_id, document_id, version, saved_count,
+        )
+
+        return {
+            "status": "completed",
+            "org_id": str(org_id),
+            "document_id": str(document_id),
+            "version": version,
+            "character_count": len(extracted_text),
+            "token_count": total_tokens,
+            "chunk_count": saved_count,
+        }
+
+    except Exception:
+        logger.exception(
+            "Document ingestion attempt failed: org=%s document=%s version=%s",
+            org_id, document_id, version,
+        )
+        # Leave status as processing while RQ retries. The terminal
+        # failure callback changes it to failed after retries are exhausted.
+        raise
+
+    finally:
+        release_document_lock(lock)
+
+
+def on_ingestion_failure(job, connection, exception_type, exception_value, traceback):
+    """
+    RQ terminal-failure callback. Called only after configured retries are
+    exhausted. It marks PostgreSQL failed and records a MongoDB dead letter.
+    """
+    try:
+        payload = job.args[0] if job.args else {}
+        org_id, document_id, version, event_id = _parse_payload(payload)
+
+        _set_status(org_id, document_id, "failed")
+
+        save_processing_result(
+            org_id,
+            document_id,
+            {
+                "status": "failed",
+                "event_id": event_id,
+                "version": version,
+                "error": str(exception_value)[:4000],
+            },
+        )
+
+        if event_id:
+            save_dead_letter(
+                event_id=event_id,
+                org_id=str(org_id),
+                document_id=str(document_id),
+                version=version,
+                error=str(exception_value),
+                payload=payload,
+            )
+
+        logger.error(
+            "Ingestion moved to dead-letter handling: document=%s version=%s",
+            document_id, version,
+        )
+
+    except Exception:
+        # A callback failure must be visible in worker logs. RQ's failed
+        # registry remains a second source of failure information.
+        logger.exception("Could not persist terminal ingestion failure.")
+        raise

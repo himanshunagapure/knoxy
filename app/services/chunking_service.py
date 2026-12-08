@@ -1,6 +1,11 @@
 
+import logging
+
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 import tiktoken
+
+
+logger = logging.getLogger(__name__)
 
 
 CHUNK_SIZE = 500
@@ -13,11 +18,12 @@ tokenizer = tiktoken.get_encoding(ENCODING_NAME)
 
 
 # Initialize LangChain splitter once.
+# We calculate start_index ourselves for more reliable positions.
 text_splitter = RecursiveCharacterTextSplitter.from_tiktoken_encoder(
     encoding_name=ENCODING_NAME,
     chunk_size=CHUNK_SIZE,
     chunk_overlap=CHUNK_OVERLAP,
-    add_start_index=True,
+    add_start_index=False,
 )
 
 
@@ -25,7 +31,12 @@ def chunk_text(text: str) -> list[dict]:
     """
     Split extracted document text using LangChain.
 
-    Returns chunk text and metadata.
+    Returns:
+        A list containing:
+        - chunk_index
+        - text
+        - token_count
+        - start_index
     """
 
     if not text or not text.strip():
@@ -34,8 +45,9 @@ def chunk_text(text: str) -> list[dict]:
     documents = text_splitter.create_documents([text])
 
     chunks = []
+    search_from = 0
 
-    for index, document in enumerate(documents):
+    for document in documents:
 
         chunk_content = document.page_content
 
@@ -49,11 +61,26 @@ def chunk_text(text: str) -> list[dict]:
             )
         )
 
+        # Find the chunk's position in the original text.
+        start_index = text.find(chunk_content, search_from)
+
+        if start_index == -1:
+            # Do not store an invalid negative position.
+            # None is accepted by the MongoDB repository.
+            logger.warning(
+                "Could not determine start_index for chunk %s.",
+                len(chunks),
+            )
+            start_index = None
+        else:
+            # Search for the next chunk after this position.
+            search_from = start_index + 1
+
         chunks.append({
-            "chunk_index": index,
+            "chunk_index": len(chunks),
             "text": chunk_content,
             "token_count": token_count,
-            "start_index": document.metadata.get("start_index"),
+            "start_index": start_index,
         })
 
     return chunks
