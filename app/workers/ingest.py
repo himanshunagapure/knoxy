@@ -20,6 +20,13 @@ from app.repositories.mongo.dead_letter_repository import save_dead_letter
 from app.services.chunking_service import chunk_text, count_tokens
 from app.services.document_extraction_service import extract_document_text
 
+from app.repositories.document_search_repository import (
+    upsert_document_search_content,
+)
+
+from app.services.search_service import (
+    invalidate_org_search_cache,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -134,6 +141,24 @@ def process_document(payload: dict) -> dict:
         )
 
         total_tokens = count_tokens(extracted_text)
+
+        # Save extracted text for PostgreSQL full-text search.
+        with SessionLocal() as db:
+
+            upsert_document_search_content(
+                db=db,
+                org_id=org_id,
+                document_id=document_id,
+                version=version,
+                title=context["title"],
+                content=extracted_text,
+            )
+
+            db.commit()
+
+
+        # Remove stale search-result cache entries.
+        invalidate_org_search_cache(org_id)
 
         # Save completion metadata before exposing the document as ready.
         save_processing_result(

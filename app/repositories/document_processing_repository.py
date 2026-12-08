@@ -19,6 +19,7 @@ def get_document_processing_context(
             Document.id.label("document_id"),
             Document.org_id.label("org_id"),
             Document.file_type.label("file_type"),
+            Document.title.label("title"),
             Document.status.label("document_status"),
             DocumentVersion.version.label("version"),
             DocumentVersion.storage_path.label("storage_path"),

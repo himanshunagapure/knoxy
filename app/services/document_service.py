@@ -17,6 +17,9 @@ from app.models.documents import Document
 from app.services.authorization_service import (
     authorize_organization_action,
 )
+from app.services.search_service import (
+    invalidate_org_search_cache
+)
 
 from app.repositories.document_repository import (
     create_document as repo_create_document,
@@ -39,6 +42,10 @@ from app.core.idempotency import (
     release_idempotency_key,
     IdempotencyInProgress,
     IdempotencyCacheError,
+)
+
+from app.repositories.document_search_repository import (
+    update_document_search_title,
 )
 
 from app.repositories.outbox_repository import create_outbox_event
@@ -419,7 +426,12 @@ def update_document(
             document=document,
             title=title,
         )
-
+        update_document_search_title(
+            db=db,
+            org_id=org_id,
+            document_id=document_id,
+            title=document.title,
+        )
         create_audit_log(
             db=db,
             org_id=org_id,
@@ -434,6 +446,7 @@ def update_document(
         )
 
         db.commit()
+        invalidate_org_search_cache(org_id)
         db.refresh(document)
         return document
 

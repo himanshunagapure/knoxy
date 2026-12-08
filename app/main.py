@@ -10,6 +10,7 @@ from app.api.v1.memberships import router as memberships_router
 
 from app.api.v1.documents import router as documents_router
 from app.api.v1.document_metadata import router as document_metadata_router
+from app.api.v1.search import router as search_router
 
 #Application factory pattern
 def create_app() -> FastAPI:
@@ -57,6 +58,12 @@ def create_app() -> FastAPI:
         document_metadata_router,
         prefix="/api/v1",
         tags=["Document Metadata"],
+    )
+
+    app.include_router(
+        search_router,
+        prefix="/api/v1",
+        tags=["Search"],
     )
 
     @app.get("/")

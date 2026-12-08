@@ -22,7 +22,13 @@ def test_process_document_runs_full_pipeline(monkeypatch):
     document_id = uuid4()
     lock = ("lock-key", "token")
     saved = {}
+    search_indexed = {}
 
+    monkeypatch.setattr(
+        ingest,
+        "upsert_document_search_content",
+        lambda **kwargs: search_indexed.update(kwargs),
+    )
     monkeypatch.setattr(ingest, "acquire_document_lock", lambda *a: lock)
     monkeypatch.setattr(ingest, "release_document_lock", lambda value: None)
     monkeypatch.setattr(ingest, "SessionLocal", FakeSession)
@@ -37,6 +43,7 @@ def test_process_document_runs_full_pipeline(monkeypatch):
         lambda **kwargs: {
             "document_id": document_id,
             "org_id": org_id,
+            "title": "Ingestion Test Document",
             "file_type": "txt",
             "document_status": "pending",
             "version": 1,
@@ -91,6 +98,13 @@ def test_process_document_runs_full_pipeline(monkeypatch):
     assert result["chunk_count"] == 1
     assert saved["status"] == "completed"
     assert saved["event_id"] == "event-123"
+
+    # Verify that extracted content was sent to the search index
+    assert search_indexed["org_id"] == org_id
+    assert search_indexed["document_id"] == document_id
+    assert search_indexed["version"] == 1
+    assert search_indexed["title"] == "Ingestion Test Document"
+    assert search_indexed["content"] == "Knoxy ingestion test text"
 
 
 def test_duplicate_job_skips_when_lock_is_held(monkeypatch):

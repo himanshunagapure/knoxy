@@ -1,3 +1,5 @@
+# This table stores the extracted text for each document version
+# PostgreSQL automatically generates a tsvector from the title and content.
 import uuid
 
 from sqlalchemy import (
