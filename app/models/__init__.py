@@ -9,3 +9,5 @@ from app.models.document_version import DocumentVersion
 from app.models.tag import Tag
 from app.models.document_tag import DocumentTag
 from app.models.audit_log import AuditLog
+
+from app.models.outbox_event import OutboxEvent

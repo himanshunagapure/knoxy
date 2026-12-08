@@ -22,6 +22,7 @@ from app.repositories.document_repository import (
     create_document as repo_create_document,
     get_document as repo_get_document,
     get_organization_documents,
+    get_document_by_idempotency_key,
     update_document as repo_update_document,
     delete_document as repo_delete_document,
 )
@@ -30,6 +31,17 @@ from app.repositories.document_version_repository import (
     get_next_version_number,
     create_document_version,
 )
+
+from app.core.idempotency import (
+    get_idempotency_redis_key,
+    reserve_idempotency_key,
+    complete_idempotency_key,
+    release_idempotency_key,
+    IdempotencyInProgress,
+    IdempotencyCacheError,
+)
+
+from app.repositories.outbox_repository import create_outbox_event
 
 from app.repositories.audit_repository import create_audit_log
 
@@ -59,12 +71,25 @@ def _get_document_or_raise(
 
     return document
 
+def _document_response_data(document: Document) -> dict:
+    return {
+        "id": str(document.id),
+        "org_id": str(document.org_id),
+        "title": document.title,
+        "file_type": document.file_type,
+        "status": document.status,
+        "created_by": str(document.created_by),
+        "created_at": document.created_at.isoformat(),
+        "version": document.version,
+    }
+
 async def upload_document(
     db: Session,
     org_id: UUID,
     current_user: User,
     upload_file: UploadFile,
-    title: str | None = None,
+    idempotency_key: str,
+    title: str | None = None
 ) -> Document:
 
     authorize_organization_action(
@@ -116,6 +141,7 @@ async def upload_document(
             title=document_title,
             file_type=file_type,
             created_by=current_user.id,
+            idempotency_key=idempotency_key,
         )
 
         # Flush generates the document ID before commit.
@@ -146,7 +172,24 @@ async def upload_document(
         # Document.version is currently the version count.
         document.version = version_number
 
-        # 4. Create audit record in the same transaction.
+        # 4. Create an outbox event in the same transaction.
+        create_outbox_event(
+            db=db,
+            org_id=org_id,
+            aggregate_type="document",
+            aggregate_id=document.id,
+            event_type="document.uploaded",
+            payload={
+                "org_id": str(org_id),
+                "document_id": str(document.id),
+                "version": version_number,
+                "file_type": document.file_type,
+                "storage_path": storage_path,
+                "size_bytes": size_bytes,
+            },
+        )
+
+        # 5. Create audit record in the same transaction.
         create_audit_log(
             db=db,
             org_id=org_id,
@@ -162,7 +205,7 @@ async def upload_document(
             },
         )
 
-        # 5. Commit both database records together.
+        # 6. Commit both database records together.
         db.commit()
         db.refresh(document)
 
@@ -182,6 +225,100 @@ async def upload_document(
 
         raise
 
+async def upload_document_idempotently(
+    db: Session,
+    org_id: UUID,
+    current_user: User,
+    upload_file,
+    title: str | None,
+    idempotency_key: str,
+) -> tuple[dict, bool]:
+
+    # 1. Check authorization before returning any cached response.
+    authorize_organization_action(
+        db,
+        org_id,
+        current_user,
+        "documents:upload",
+    )
+
+    # 2. Check PostgreSQL first.
+    existing_document = get_document_by_idempotency_key(
+        db,
+        org_id,
+        idempotency_key,
+    )
+
+    if existing_document:
+        return _document_response_data(existing_document), False
+
+    # 3. Reserve the key in Redis.
+    redis_key = get_idempotency_redis_key(
+        str(org_id),
+        idempotency_key,
+    )
+
+    owner_token, cached_response = reserve_idempotency_key(
+        redis_key
+    )
+
+    # 4. A completed request already exists.
+    if cached_response is not None:
+        return cached_response, False
+
+    try:
+        # 5. Check PostgreSQL again.
+        # This handles a request that completed between our first
+        # database lookup and Redis reservation.
+        existing_document = get_document_by_idempotency_key(
+            db,
+            org_id,
+            idempotency_key,
+        )
+
+        if existing_document:
+            response_data = _document_response_data(
+                existing_document
+            )
+
+            complete_idempotency_key(
+                redis_key,
+                owner_token,
+                response_data,
+            )
+
+            return response_data, False
+
+        # 6. Run your existing upload implementation.
+        document = await upload_document(
+            db=db,
+            org_id=org_id,
+            current_user=current_user,
+            upload_file=upload_file,
+            title=title,
+            idempotency_key=idempotency_key,
+        )
+
+        # 7. Cache the original response for 24 hours.
+        response_data = _document_response_data(document)
+
+        complete_idempotency_key(
+            redis_key,
+            owner_token,
+            response_data,
+        )
+
+        return response_data, True
+
+    except Exception:
+        db.rollback()
+
+        release_idempotency_key(
+            redis_key,
+            owner_token,
+        )
+
+        raise
 
 def create_document(
     db: Session,

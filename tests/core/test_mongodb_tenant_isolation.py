@@ -1,79 +1,73 @@
 
 from uuid import uuid4
 
-from app.core import mongodb
+from app.repositories.mongo import (
+    chunk_repository,
+    processing_result_repository,
+)
 
 
 class FakeCursor:
-    def __init__(self, docs=None):
-        self._docs = list(docs) if docs is not None else []
-
-    def sort(self, *args, **kwargs):
+    def sort(self, field, direction):
         return self
 
     def __iter__(self):
-        return iter(self._docs)
-
-
-class FakeCollection:
-    def __init__(self):
-        self.last_filter = None
-
-    def find(self, query):
-        self.last_filter = query
-        return FakeCursor()
-
-    def find_one(self, query):
-        self.last_filter = query
-        return None
-
-
-class FakeDatabase:
-    def __init__(self):
-        self.collections = {}
-
-    def __getitem__(self, name):
-        if name not in self.collections:
-            self.collections[name] = FakeCollection()
-
-        return self.collections[name]
+        return iter([])
 
 
 def test_chunks_query_is_scoped_to_org_and_document(monkeypatch):
-    fake_db = FakeDatabase()
+    captured = {}
 
-    monkeypatch.setattr(mongodb, "mongo_db", fake_db)
+    class FakeCollection:
+        def find(self, query):
+            captured["query"] = query
+            return FakeCursor()
+
+    monkeypatch.setattr(
+        chunk_repository,
+        "_chunk_collection",
+        lambda: FakeCollection(),
+    )
 
     org_id = uuid4()
     document_id = uuid4()
 
-    mongodb.get_document_chunks(
-        org_id=org_id,
-        document_id=document_id,
+    chunk_repository.get_document_chunks(
+        org_id,
+        document_id,
     )
 
-    query = fake_db["chunks"].last_filter
-
-    assert query["org_id"] == str(org_id)
-    assert query["document_id"] == str(document_id)
+    assert captured["query"] == {
+        "org_id": str(org_id),
+        "document_id": str(document_id),
+    }
 
 
 def test_processing_result_query_is_scoped_to_org_and_document(
     monkeypatch,
 ):
-    fake_db = FakeDatabase()
+    captured = {}
 
-    monkeypatch.setattr(mongodb, "mongo_db", fake_db)
+    class FakeCollection:
+        def find_one(self, query):
+            captured["query"] = query
+            return None
+
+    monkeypatch.setattr(
+        processing_result_repository,
+        "_processing_collection",
+        lambda: FakeCollection(),
+    )
 
     org_id = uuid4()
     document_id = uuid4()
 
-    mongodb.get_processing_result(
-        org_id=org_id,
-        document_id=document_id,
+    processing_result_repository.get_processing_result(
+        org_id,
+        document_id,
     )
 
-    query = fake_db["processing_results"].last_filter
-
-    assert query["org_id"] == str(org_id)
-    assert query["document_id"] == str(document_id)
+    assert captured["query"] == {
+        "org_id": str(org_id),
+        "document_id": str(document_id),
+    }

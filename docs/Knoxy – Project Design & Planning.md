@@ -312,6 +312,14 @@ Build in dependency order so each milestone is a working, testable vertical slic
 | **M6 — Observability & Hardening** | Structured JSON logs, request IDs, OpenTelemetry traces, `/health` + `/ready`, rate limiting, circuit breaker on file storage | Observability, resilience, API patterns |
 | **M7 — Tests & CI** | Unit tests (mocked), integration tests (test DB), API tests, coverage ≥ 80%, GitHub Actions CI, contract tests (schemathesis), concurrency test, Locust perf test | Testing core + intermediate + advanced |
 | **M8 — Capstone Review** | Seed 1 M rows; find N+1, missing index, race condition, blocking upload; fix each; document before/after metrics in `DEBUGGING.md` | Capstone deliverable: performance, concurrency, DB issues |
+M9	Vector database integration Qdrant
+M10	Embedding generation and semantic search
+M11	RAG pipeline and LLM integration
+M12	AI evaluation, source citations and hardening
+
+One important point: We won't disturb the existing Capability A implementation just to introduce AI. Capability B will be built as a separate module that consumes the document-processing output.
+
+This gives us a much stronger project: not just a document management API, but a complete knowledge management platform with an intelligent assistant.
 
 **Recommended weekly pace (8-week project)**
 

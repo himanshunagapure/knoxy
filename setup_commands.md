@@ -29,7 +29,21 @@ Generate a random secret locally using Powershell for JWT
 
 python -c "import secrets; print(secrets.token_urlsafe(48))"
  ---
+----------------------------------------------------------------
+----------------------------------------------------------------
+Create zip file of project
 
+$src = "D:\Knoxy"
+$stage = "$env:TEMP\Knoxy_clean_stage"
+$zipPath = "D:\Knoxy_clean.zip"
+
+if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+
+robocopy $src $stage /E /XD ".venv" ".git" "__pycache__" "storage" /XF ".env" ".env.*" "*.md" /NFL /NDL /NJH /NJS /NP | Out-Null
+
+Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -Force
+Remove-Item -Recurse -Force $stage
 ----------------------------------------------------------------
 ----------------------------------------------------------------
 ### Test the refresh workflow
