@@ -42,6 +42,7 @@ def get_mongo_collection(collection_name: str):
         "chunks",
         "processing_results",
         "dead_letters",
+        "embedding_jobs",
     }
 
     if collection_name not in allowed_collections:
@@ -131,6 +132,18 @@ def create_mongodb_indexes() -> None:
         "dead_letters",
         [("event_id", ASCENDING)],
         "uq_dead_letters_event_id",
+    )
+
+    # Embedding job tracking
+    # This guarantees one embedding-job status record per organization, document and version.
+    _ensure_unique_index(
+        collection_name="embedding_jobs",
+        keys=[
+            ("org_id", ASCENDING),
+            ("document_id", ASCENDING),
+            ("version", ASCENDING),
+        ],
+        index_name="uq_embedding_jobs_org_document_version",
     )
     print("MongoDB indexes initialized successfully!")
 

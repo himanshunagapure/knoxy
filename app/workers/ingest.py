@@ -28,6 +28,10 @@ from app.services.search_service import (
     invalidate_org_search_cache,
 )
 
+from app.services.embedding_job_service import (
+    enqueue_document_embedding,
+)
+
 logger = logging.getLogger(__name__)
 
 
@@ -105,6 +109,14 @@ def process_document(payload: dict) -> dict:
             and int(existing_result.get("version", 0)) == version
         ):
             _set_status(org_id, document_id, "ready")
+
+            # Repair or schedule the independent embedding job.
+            enqueue_document_embedding(
+                org_id=org_id,
+                document_id=document_id,
+                version=version,
+            )
+
             return {
                 "status": "skipped",
                 "reason": "already_completed",
@@ -187,7 +199,15 @@ def process_document(payload: dict) -> dict:
         )
 
         _set_status(org_id, document_id, "ready")
-
+      
+        # Schedule AI indexing independently.
+        # Failure here must not make document ingestion fail.
+        enqueue_document_embedding(
+            org_id=org_id,
+            document_id=document_id,
+            version=version,
+        )
+        
         logger.info(
             "Document ingestion completed: org=%s document=%s "
             "version=%s chunks=%s",

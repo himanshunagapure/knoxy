@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 
 from app.workers import ingest
-
+from app.core.queue import embedding_queue
 
 class FakeSession:
     def __enter__(self):
@@ -84,7 +84,11 @@ def test_process_document_runs_full_pipeline(monkeypatch):
         "save_processing_result",
         lambda org, doc, result: saved.update(result),
     )
-
+    monkeypatch.setattr(
+        ingest,
+        "enqueue_document_embedding",
+        lambda **kwargs: True,
+    )
     result = ingest.process_document(
         {
             "org_id": str(org_id),
@@ -151,7 +155,11 @@ def test_completed_version_is_idempotent(monkeypatch):
         "update_document_processing_status",
         lambda **kwargs: True,
     )
-
+    monkeypatch.setattr(
+        ingest,
+        "enqueue_document_embedding",
+        lambda **kwargs: True,
+    )
     result = ingest.process_document(
         {
             "org_id": str(org_id),

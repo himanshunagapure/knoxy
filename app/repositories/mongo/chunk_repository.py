@@ -9,7 +9,7 @@
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
-
+from bson import ObjectId
 from pymongo import ASCENDING, UpdateOne
 
 from app.core.mongodb import get_mongo_collection
@@ -201,3 +201,33 @@ def delete_document_chunks(
     result = _chunk_collection().delete_many(query)
 
     return result.deleted_count
+
+# This adds a second tenant-isolation check. Even if Qdrant returns a point, MongoDB only returns chunk records belonging to the requested organization.
+def get_chunks_by_mongo_ids(
+    org_id: UUID,
+    mongo_chunk_ids: list[str],
+) -> list[dict[str, Any]]:
+    """
+    Retrieve multiple chunks by MongoDB IDs.
+
+    Organization filtering is mandatory.
+    """
+
+    if not mongo_chunk_ids:
+        return []
+
+    object_ids = []
+
+    for chunk_id in mongo_chunk_ids:
+        if ObjectId.is_valid(chunk_id):
+            object_ids.append(ObjectId(chunk_id))
+
+    if not object_ids:
+        return []
+
+    return list(
+        _chunk_collection().find({
+            "org_id": str(org_id),
+            "_id": {"$in": object_ids},
+        })
+    )

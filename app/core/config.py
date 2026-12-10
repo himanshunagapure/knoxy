@@ -44,5 +44,36 @@ class Settings:
         self.qdrant_url: str = os.getenv("QDRANT_URL","http://127.0.0.1:6333")
         self.qdrant_collection_name: str = os.getenv("QDRANT_COLLECTION_NAME","knoxy_chunks")
         self.qdrant_timeout_seconds: int = int(os.getenv("QDRANT_TIMEOUT_SECS",10))
+        # Why 1024?
+        # Because our selected embedding model, BGE-M3, generates 1024-dimensional dense embeddings.
+        self.qdrant_vector_size: int = int(
+            os.getenv("QDRANT_VECTOR_SIZE", "1024")
+        )
 
+        # ---------------------------------------------------------
+        # AI embedding configuration
+        # ---------------------------------------------------------
+
+        self.embedding_model_name: str = os.getenv(
+            "EMBEDDING_MODEL_NAME",
+            "BAAI/bge-m3",
+        )
+
+        self.embedding_device: str = os.getenv(
+            "EMBEDDING_DEVICE",
+            "cpu",
+        )
+
+        self.embedding_batch_size: int = int(
+            os.getenv("EMBEDDING_BATCH_SIZE", "4")
+        )
+
+        self.embedding_max_length: int = int(
+            os.getenv("EMBEDDING_MAX_LENGTH", "1024")
+        )
+
+        self.embedding_vector_size: int = int(
+            os.getenv("EMBEDDING_VECTOR_SIZE", "1024")
+        )
+        
 settings = Settings()

@@ -1,3 +1,4 @@
+# responsible only for creating and managing the connection.
 from qdrant_client import QdrantClient
 
 from app.core.config import settings

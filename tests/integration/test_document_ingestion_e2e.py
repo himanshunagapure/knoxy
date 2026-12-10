@@ -16,6 +16,9 @@ from app.repositories.mongo.chunk_repository import (
     count_document_chunks,
     delete_document_chunks,
 )
+from app.repositories.mongo.embedding_job_repository import (
+    delete_embedding_job,
+)
 from app.repositories.mongo.processing_result_repository import (
     delete_processing_result,
     get_processing_result,
@@ -165,7 +168,14 @@ def test_real_rq_ingestion_pipeline_end_to_end():
             delete_processing_result(org_id, document_id)
         except Exception:
             pass
-
+        try:
+            delete_embedding_job(
+                org_id,
+                document_id,
+                version=1,
+            )
+        except Exception:
+            pass
         try:
             with SessionLocal() as db:
                 document = db.get(Document, document_id)

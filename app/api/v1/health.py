@@ -6,6 +6,7 @@ from sqlalchemy import text
 from app.core.postgres import engine
 from app.core.mongodb import ping_mongodb
 from app.core.redis import ping_redis
+from app.core.qdrant import check_qdrant_connection
 
 router = APIRouter()
 
@@ -67,4 +68,27 @@ def readiness_check():
             "status": "not_ready",
             "dependencies": dependencies
         }
+    )
+
+@router.get("/qdrant")
+def qdrant_health_check():
+    """
+    Check Qdrant independently.
+
+    Qdrant is an optional dependency for the existing
+    document-management and keyword-search capabilities.
+    """
+
+    if check_qdrant_connection():
+        return {
+            "service": "qdrant",
+            "status": "connected",
+        }
+
+    return JSONResponse(
+        status_code=503,
+        content={
+            "service": "qdrant",
+            "status": "unavailable",
+        },
     )
