@@ -75,5 +75,68 @@ class Settings:
         self.embedding_vector_size: int = int(
             os.getenv("EMBEDDING_VECTOR_SIZE", "1024")
         )
-        
+
+        # ---------------------------------------------------------
+        # RAG configuration
+        # ---------------------------------------------------------
+
+        self.rag_candidate_limit: int = int(
+            os.getenv("RAG_CANDIDATE_LIMIT", "30")
+        )
+
+        self.rag_result_limit: int = int(
+            os.getenv("RAG_RESULT_LIMIT", "8")
+        )
+
+        self.rag_rrf_k: int = int(
+            os.getenv("RAG_RRF_K", "60")
+        )
+
+        self.rag_max_context_chars: int = int(
+            os.getenv("RAG_MAX_CONTEXT_CHARS", "24000")
+        )
+
+        self.rag_keyword_document_limit: int = int(
+            os.getenv("RAG_KEYWORD_DOCUMENT_LIMIT", "10")
+        )
+
+        self.rag_chunks_per_document: int = int(
+            os.getenv("RAG_CHUNKS_PER_DOCUMENT", "5")
+        )
+
+        # ---------------------------------------------------------
+        # Reranker configuration
+        # ---------------------------------------------------------
+
+        self.reranker_model_name: str = os.getenv(
+            "RERANKER_MODEL_NAME",
+            "BAAI/bge-reranker-v2-m3",
+        )
+
+        self.reranker_device: str = os.getenv(
+            "RERANKER_DEVICE",
+            "cpu",
+        )
+
+        # ---------------------------------------------------------
+        # Gemini configuration
+        # ---------------------------------------------------------
+
+        self.gemini_api_key: str = os.getenv(
+            "GEMINI_API_KEY",
+            "",
+        )
+
+        self.gemini_model: str = os.getenv(
+            "GEMINI_MODEL",
+            "gemini-3.5-flash-lite",
+        )
+
+        self.gemini_timeout_seconds: int = int(
+            os.getenv("GEMINI_TIMEOUT_SECONDS", "60")
+        )
+
+        self.gemini_max_output_tokens: int = int(
+            os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "2048")
+        )
 settings = Settings()

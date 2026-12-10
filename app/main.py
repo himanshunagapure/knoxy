@@ -12,6 +12,8 @@ from app.api.v1.documents import router as documents_router
 from app.api.v1.document_metadata import router as document_metadata_router
 from app.api.v1.search import router as search_router
 
+from app.api.v1.assistant import router as assistant_router
+
 #Application factory pattern
 def create_app() -> FastAPI:
     """Create and configure the Knoxy FastAPI application."""
@@ -64,6 +66,12 @@ def create_app() -> FastAPI:
         search_router,
         prefix="/api/v1",
         tags=["Search"],
+    )
+
+    app.include_router(
+        assistant_router,
+        prefix="/api/v1",
+        tags=["Intelligent Knowledge Assistant"],
     )
 
     @app.get("/")
