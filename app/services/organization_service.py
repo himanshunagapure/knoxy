@@ -33,7 +33,7 @@ def generate_slug(name: str) -> str:
 
     return slug or "organization"
 
-#Transaction
+# Transaction
 # We create two records:
 # 1. An organization.
 # 2. A membership linking the creator to that organization.

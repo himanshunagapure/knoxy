@@ -40,4 +40,9 @@ class Settings:
         #20 MB limit
         self.max_upload_size: int = 20 * 1024 * 1024
 
+        # Qdrant Configuration
+        self.qdrant_url: str = os.getenv("QDRANT_URL","http://127.0.0.1:6333")
+        self.qdrant_collection_name: str = os.getenv("QDRANT_COLLECTION_NAME","knoxy_chunks")
+        self.qdrant_timeout_seconds: int = int(os.getenv("QDRANT_TIMEOUT_SECS",10))
+
 settings = Settings()

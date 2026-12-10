@@ -1,4 +1,4 @@
-
+# Links documents <--> tags
 import uuid
 
 from sqlalchemy import ForeignKey, Uuid

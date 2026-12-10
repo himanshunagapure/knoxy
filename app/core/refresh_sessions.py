@@ -1,7 +1,7 @@
 
 from app.core.redis import redis_client
 
-#Called when a user logs in and gets their first refresh/session token.
+# Called when a user logs in and gets their first refresh/session token.
 # Registers a new session token and links it to a token "family" (login chain).
 # KEYS[1]: new session hash key (e.g., "session:<jti>")
 # KEYS[2]: family set key holding all token IDs in this chain

@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 def get_worker_class():
+    # Picking the Right Worker for the OS
     if os.name == "nt":
         logger.info("Windows detected. Using RQ SimpleWorker.")
         return SimpleWorker

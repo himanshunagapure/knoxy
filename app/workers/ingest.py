@@ -76,8 +76,11 @@ def process_document(payload: dict) -> dict:
     PostgreSQL metadata -> extraction -> LangChain chunks -> MongoDB -> ready.
     RQ retries raised exceptions; terminal failures are handled by the callback.
     """
+    # 1. Validate the job data
     org_id, document_id, version, event_id = _parse_payload(payload)
 
+    #2. Take a lock in Redis for this exact (org, document, version). 
+    # If another worker already holds it → skip. (No two workers process the same file at once.)
     lock = acquire_document_lock(org_id, document_id, version)
     if lock is None:
         logger.info(
@@ -93,7 +96,8 @@ def process_document(payload: dict) -> dict:
         }
 
     try:
-        # A completed result for this exact version makes a repeated job a no-op.
+        # 3. Check if already done. If a "completed" result for this version exists → skip, just make sure status is ready. (Safe to run twice.)
+
         existing_result = get_processing_result(org_id, document_id)
         if (
             existing_result
@@ -108,6 +112,7 @@ def process_document(payload: dict) -> dict:
                 "version": version,
             }
 
+        # 4. Ask PostgreSQL for the truth: file path and type come from the database, not from the job message (the message could be stale or tampered with).
         # Read authoritative path and file type from PostgreSQL.
         with SessionLocal() as db:
             context = get_document_processing_context(
@@ -121,18 +126,22 @@ def process_document(payload: dict) -> dict:
             raise DocumentVersionNotFound(
                 "Document/version was not found in this organization."
             )
-
+        # 5. Set status → processing
         _set_status(org_id, document_id, "processing")
-
+        
+        # 6. Extract text
         extracted_text = extract_document_text(
             storage_path=context["storage_path"],
             file_type=context["file_type"],
         )
+
+        #7. Chunk Text 
         chunks = chunk_text(extracted_text)
 
         if not chunks:
             raise ValueError("Document extraction produced no text chunks.")
 
+        # 8. Save chunks to MongoDB (upsert: re-running never duplicates; leftover old chunks are removed)
         saved_count = save_document_chunks(
             org_id=org_id,
             document_id=document_id,
@@ -142,7 +151,7 @@ def process_document(payload: dict) -> dict:
 
         total_tokens = count_tokens(extracted_text)
 
-        # Save extracted text for PostgreSQL full-text search.
+        # 9. Save extracted text for PostgreSQL full-text search in document_search table
         with SessionLocal() as db:
 
             upsert_document_search_content(
@@ -157,10 +166,10 @@ def process_document(payload: dict) -> dict:
             db.commit()
 
 
-        # Remove stale search-result cache entries.
+        # 10. Clear the org's search cache so new content is findable right away.
         invalidate_org_search_cache(org_id)
 
-        # Save completion metadata before exposing the document as ready.
+        # 11. Save completion metadata in MongoDB before exposing the document as ready.
         save_processing_result(
             org_id,
             document_id,
@@ -205,6 +214,7 @@ def process_document(payload: dict) -> dict:
         raise
 
     finally:
+        # 12. Release the lock (only if this worker still owns it)
         release_document_lock(lock)
 
 
