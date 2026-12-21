@@ -40,10 +40,22 @@ $zipPath = "D:\Knoxy_clean.zip"
 if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 
-robocopy $src $stage /E /XD ".venv" ".venv313" ".git" "__pycache__" "storage" /XF "docs" ".env" ".env.*" "*.md" /NFL /NDL /NJH /NJS /NP | Out-Null
+$excludeDirs = @(
+    ".venv", ".venv313", ".git", "__pycache__", "storage",
+    "node_modules", ".next", "dist", "build", "out",
+    ".cache", ".parcel-cache", ".turbo", ".vite", "coverage"
+)
+
+$excludeFiles = @(
+    "docs", ".env", ".env.*", "*.md",
+    "*.log", "*.tsbuildinfo", ".DS_Store", "Thumbs.db"
+)
+
+robocopy $src $stage /E /XD $excludeDirs /XF $excludeFiles /NFL /NDL /NJH /NJS /NP | Out-Null
 
 Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -Force
 Remove-Item -Recurse -Force $stage
+
 ----------------------------------------------------------------
 ----------------------------------------------------------------
 ### Test the refresh workflow
