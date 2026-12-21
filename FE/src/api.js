@@ -1,32 +1,72 @@
 // All backend calls live here, one function per endpoint.
 const BASE = "/api/v1";
 
-// ---------- token storage ----------
-export const session = {
-  get: () => JSON.parse(localStorage.getItem("knoxy_session") || "null"),
-  set: (s) => localStorage.setItem("knoxy_session", JSON.stringify(s)),
-  clear: () => localStorage.removeItem("knoxy_session"),
+// ---------- auth state ----------
+// The access token lives only in this module's memory. The refresh token is an
+// HttpOnly cookie that JavaScript cannot read.
+let accessToken = null;
+let refreshing = null;
+let onSessionExpired = () => {};
+
+export const setSessionExpiredHandler = (fn) => { onSessionExpired = fn; };
+
+// Remove tokens left behind by the previous localStorage implementation.
+localStorage.removeItem("knoxy_session");
+
+// Tell other tabs about login/logout so they re-read the session.
+const channel = "BroadcastChannel" in window ? new BroadcastChannel("knoxy-auth") : null;
+if (channel) channel.onmessage = () => window.location.reload();
+
+// One auth call at a time across all tabs. Refresh tokens are single-use, so two
+// parallel refreshes would look like token theft and revoke the whole session.
+const withAuthLock = (fn) =>
+  navigator.locks ? navigator.locks.request("knoxy-auth", fn) : fn();
+
+const toError = (status, data) => {
+  let msg = data?.detail ?? `Request failed (${status})`;
+  if (Array.isArray(msg)) msg = msg.map((e) => e.msg).join(", "); // FastAPI validation errors
+  const err = new Error(msg);
+  err.status = status;
+  return err;
 };
+
+// true = new access token, false = session is over.
+// Throws on temporary problems (network, 503) so the user is not logged out.
+function refreshAccessToken() {
+  refreshing ??= withAuthLock(async () => {
+    const res = await fetch(BASE + "/auth/refresh", { method: "POST", credentials: "same-origin" });
+    if (res.status === 401) {
+      accessToken = null;
+      return false;
+    }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw toError(res.status, data);
+    accessToken = data.access_token;
+    return true;
+  }).finally(() => { refreshing = null; });
+  return refreshing;
+}
 
 // ---------- core request helper ----------
 async function request(path, { method = "GET", body, form, headers = {}, auth = true } = {}, retry = true) {
-  const s = session.get();
+  const sentToken = accessToken;
   const h = { ...headers };
-  if (auth && s?.access_token) h.Authorization = `Bearer ${s.access_token}`;
+  if (auth && sentToken) h.Authorization = `Bearer ${sentToken}`;
   if (body) h["Content-Type"] = "application/json";
 
   const res = await fetch(BASE + path, {
     method,
     headers: h,
+    credentials: "same-origin",
     body: form ? form : body ? JSON.stringify(body) : undefined,
   });
 
-  // Access token expired -> try the refresh token once, then repeat the request.
-  if (res.status === 401 && auth && retry && s?.refresh_token) {
-    const ok = await tryRefresh(s);
+  // Access token expired -> refresh once, then repeat the request.
+  if (res.status === 401 && auth && retry) {
+    // Skip the refresh if another request already got a newer token.
+    const ok = accessToken !== sentToken || (await refreshAccessToken());
     if (ok) return request(path, { method, body, form, headers, auth }, false);
-    session.clear();
-    window.location.reload();
+    onSessionExpired();
   }
 
   if (res.status === 204) return null;
@@ -34,28 +74,8 @@ async function request(path, { method = "GET", body, form, headers = {}, auth = 
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
 
-  if (!res.ok) {
-    let msg = data?.detail ?? `Request failed (${res.status})`;
-    if (Array.isArray(msg)) msg = msg.map((e) => e.msg).join(", "); // FastAPI validation errors
-    const err = new Error(msg);
-    err.status = res.status;
-    throw err;
-  }
+  if (!res.ok) throw toError(res.status, data);
   return data;
-}
-
-async function tryRefresh(s) {
-  try {
-    const res = await fetch(BASE + "/auth/refresh", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: s.refresh_token }),
-    });
-    if (!res.ok) return false;
-    const d = await res.json();
-    session.set({ ...s, access_token: d.access_token, refresh_token: d.refresh_token });
-    return true;
-  } catch { return false; }
 }
 
 const qs = (obj) => {
@@ -80,9 +100,21 @@ export const getQdrant = async () => {
 export const register = (email, password) =>
   request("/auth/register", { method: "POST", body: { email, password }, auth: false });
 export const login = (email, password) =>
-  request("/auth/login", { method: "POST", body: { email, password }, auth: false });
-export const logout = (refresh_token) =>
-  request("/auth/logout", { method: "POST", body: { refresh_token }, auth: false });
+  withAuthLock(async () => {
+    const data = await request("/auth/login", { method: "POST", body: { email, password }, auth: false });
+    accessToken = data.access_token;
+    channel?.postMessage("login");
+    return data.user;
+  });
+export const logout = () =>
+  withAuthLock(async () => {
+    await request("/auth/logout", { method: "POST", auth: false });
+    accessToken = null;
+    channel?.postMessage("logout");
+  });
+// On page load: returns the user, or null when there is no valid session.
+export const restoreSession = async () =>
+  (await refreshAccessToken()) ? getMe() : null;
 export const getMe = () => request("/auth/me");
 
 // ---------- Organizations & members ----------

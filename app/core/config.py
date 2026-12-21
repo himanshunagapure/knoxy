@@ -32,6 +32,27 @@ class Settings:
         self.refresh_token_expire_days: int = int(
             os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7")
         )
+        # Refresh-token cookie
+        self.refresh_cookie_name: str = "knoxy_refresh"
+        # Keep True in production (HTTPS). Set COOKIE_SECURE=false only if your
+        # browser refuses Secure cookies on http://localhost (e.g. Safari).
+        self.cookie_secure: bool = _str_to_bool(
+            os.getenv("COOKIE_SECURE"), default=True
+        )
+        # Browser origins allowed to call the cookie-based auth endpoints.
+        # Outside development there is no default, so ALLOWED_ORIGINS is required.
+        dev_origins = (
+            "http://localhost:5173,http://127.0.0.1:5173,"
+            "http://localhost:8000,http://127.0.0.1:8000"
+        )
+        self.allowed_origins: set[str] = {
+            origin.strip().rstrip("/")
+            for origin in os.getenv(
+                "ALLOWED_ORIGINS",
+                dev_origins if self.app_env == "development" else "",
+            ).split(",")
+            if origin.strip()
+        }
 
         # File storage configuration
         self.storage_dir: Path = Path(
@@ -40,7 +61,10 @@ class Settings:
         #20 MB limit
         self.max_upload_size: int = 20 * 1024 * 1024
 
+        # ---------------------------------------------------------
         # Qdrant Configuration
+        # ---------------------------------------------------------
+
         self.qdrant_url: str = os.getenv("QDRANT_URL","http://127.0.0.1:6333")
         self.qdrant_collection_name: str = os.getenv("QDRANT_COLLECTION_NAME","knoxy_chunks")
         self.qdrant_timeout_seconds: int = int(os.getenv("QDRANT_TIMEOUT_SECS",10))

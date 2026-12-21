@@ -22,24 +22,34 @@ class UserResponse(BaseModel):
     email: EmailStr
     created_at: datetime
 
-
 class TokenResponse(BaseModel):
+    # The refresh token is never in a response body; it is sent as a cookie.
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
     expires_in: int
     user: UserResponse
+
+# class TokenResponse(BaseModel):
+#     access_token: str
+#     refresh_token: str
+#     token_type: str = "bearer"
+#     expires_in: int
+#     user: UserResponse
 
 
 class RefreshRequest(BaseModel):
     refresh_token: str
 
-
 class RefreshTokenResponse(BaseModel):
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
     expires_in: int
+
+# class RefreshTokenResponse(BaseModel):
+#     access_token: str
+#     refresh_token: str
+#     token_type: str = "bearer"
+#     expires_in: int
 
 
 class LogoutRequest(BaseModel):

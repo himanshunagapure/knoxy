@@ -18,7 +18,9 @@ const PAGES = [
 ];
 
 export default function App() {
-  const [sess, setSess] = useState(api.session.get());
+  const [user, setUser] = useState(null);
+  const [status, setStatus] = useState("loading"); // loading | ready | error
+  const [authError, setAuthError] = useState("");
   const [page, setPage] = useState("orgs");
   const [orgs, setOrgs] = useState([]);       // organizations remembered in this browser
   const [activeOrg, setActiveOrg] = useState(null);
@@ -34,9 +36,32 @@ async function loadOrgs(selectId) {
   } catch { /* ignore */ }
 }
 
+function clearUser() {
+  setUser(null);
+  setOrgs([]);
+  setActiveOrg(null);
+  setAuthError("");
+}
+
+async function restore() {
+  setStatus("loading");
+  try {
+    setUser(await api.restoreSession());
+    setStatus("ready");
+  } catch (e) {
+    setAuthError(e.message);
+    setStatus("error");
+  }
+}
+
 useEffect(() => {
-  if (sess) loadOrgs();
-}, [sess]);
+  api.setSessionExpiredHandler(clearUser);
+  restore();
+}, []);
+
+useEffect(() => {
+  if (user) loadOrgs();
+}, [user]);
   // The backend has no "list my orgs" endpoint, so we remember them locally per user.
   // const storeKey = sess ? `knoxy_orgs_${sess.user.id}` : null;
   // useEffect(() => {
@@ -62,17 +87,31 @@ useEffect(() => {
   // }
 
   async function handleLogout() {
-    try { await api.logout(sess.refresh_token); } catch { /* ignore */ }
-    api.session.clear();
-    setSess(null);
-    setOrgs([]);
-    setActiveOrg(null);
+    setAuthError("");
+    try {
+      await api.logout();
+      clearUser();
+    } catch (e) {
+      // The HttpOnly cookie can only be removed by the server, so stay logged in.
+      setAuthError(`Logout failed: ${e.message}`);
+    }
   }
 
-  if (!sess) return <Auth onLogin={setSess} />;
+  if (status === "loading") return <div className="auth-wrap"><p className="muted">Loading…</p></div>;
+  if (status === "error") {
+    return (
+      <div className="auth-wrap">
+        <div className="card auth-card">
+          <div className="msg error">{authError}</div>
+          <button onClick={restore}>Retry</button>
+        </div>
+      </div>
+    );
+  }
+  if (!user) return <Auth onLogin={setUser} />;
 
   // const ctx = { orgs, activeOrg, setActiveOrg, addOrg, removeOrg, user: sess.user, goTo: setPage };
-  const ctx = { orgs, activeOrg, setActiveOrg, reloadOrgs: loadOrgs, user: sess.user, goTo: setPage };
+  const ctx = { orgs, activeOrg, setActiveOrg, reloadOrgs: loadOrgs, user, goTo: setPage };
   return (
     <div className="layout">
       <aside className="sidebar">
@@ -83,10 +122,11 @@ useEffect(() => {
           </button>
         ))}
         <button className="nav" onClick={handleLogout}>🚪 Logout</button>
-        <div className="user">{sess.user.email}</div>
+        <div className="user">{user.email}</div>
       </aside>
 
       <main className="main">
+        {authError && <div className="msg error">{authError}</div>}
         {page !== "orgs" && page !== "health" && (
           <div className="card row">
             <span className="muted">Active organization:</span>

@@ -1,0 +1,140 @@
+// All backend calls live here, one function per endpoint.
+const BASE = "/api/v1";
+
+// ---------- token storage ----------
+export const session = {
+  get: () => JSON.parse(localStorage.getItem("knoxy_session") || "null"),
+  set: (s) => localStorage.setItem("knoxy_session", JSON.stringify(s)),
+  clear: () => localStorage.removeItem("knoxy_session"),
+};
+
+// ---------- core request helper ----------
+async function request(path, { method = "GET", body, form, headers = {}, auth = true } = {}, retry = true) {
+  const s = session.get();
+  const h = { ...headers };
+  if (auth && s?.access_token) h.Authorization = `Bearer ${s.access_token}`;
+  if (body) h["Content-Type"] = "application/json";
+
+  const res = await fetch(BASE + path, {
+    method,
+    headers: h,
+    body: form ? form : body ? JSON.stringify(body) : undefined,
+  });
+
+  // Access token expired -> try the refresh token once, then repeat the request.
+  if (res.status === 401 && auth && retry && s?.refresh_token) {
+    const ok = await tryRefresh(s);
+    if (ok) return request(path, { method, body, form, headers, auth }, false);
+    session.clear();
+    window.location.reload();
+  }
+
+  if (res.status === 204) return null;
+
+  let data = null;
+  try { data = await res.json(); } catch { /* empty body */ }
+
+  if (!res.ok) {
+    let msg = data?.detail ?? `Request failed (${res.status})`;
+    if (Array.isArray(msg)) msg = msg.map((e) => e.msg).join(", "); // FastAPI validation errors
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+async function tryRefresh(s) {
+  try {
+    const res = await fetch(BASE + "/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: s.refresh_token }),
+    });
+    if (!res.ok) return false;
+    const d = await res.json();
+    session.set({ ...s, access_token: d.access_token, refresh_token: d.refresh_token });
+    return true;
+  } catch { return false; }
+}
+
+const qs = (obj) => {
+  const p = new URLSearchParams();
+  Object.entries(obj).forEach(([k, v]) => v !== "" && v != null && p.append(k, v));
+  return p.toString();
+};
+
+// ---------- Health ----------
+export const getHealth = () => request("/health", { auth: false });
+export const getReady = async () => {
+  // /ready returns 503 with a useful body when something is down, so read it directly.
+  const res = await fetch(BASE + "/ready");
+  return res.json();
+};
+export const getQdrant = async () => {
+  const res = await fetch(BASE + "/qdrant");
+  return res.json();
+};
+
+// ---------- Auth ----------
+export const register = (email, password) =>
+  request("/auth/register", { method: "POST", body: { email, password }, auth: false });
+export const login = (email, password) =>
+  request("/auth/login", { method: "POST", body: { email, password }, auth: false });
+export const logout = (refresh_token) =>
+  request("/auth/logout", { method: "POST", body: { refresh_token }, auth: false });
+export const getMe = () => request("/auth/me");
+
+// ---------- Organizations & members ----------
+export const createOrg = (name) => request("/orgs", { method: "POST", body: { name } });
+export const listMembers = (orgId) => request(`/orgs/${orgId}/members`);
+export const listOrgs = () => request("/orgs");
+export const addMember = (orgId, email, role) =>
+  request(`/orgs/${orgId}/members`, { method: "POST", body: { email, role } });
+export const changeRole = (orgId, userId, role) =>
+  request(`/orgs/${orgId}/members/${userId}`, { method: "PATCH", body: { role } });
+export const removeMember = (orgId, userId) =>
+  request(`/orgs/${orgId}/members/${userId}`, { method: "DELETE" });
+
+// ---------- Documents ----------
+export const uploadDocument = (orgId, file, title) => {
+  const form = new FormData();
+  form.append("file", file);
+  if (title) form.append("title", title);
+  return request(`/orgs/${orgId}/documents`, {
+    method: "POST",
+    form,
+    headers: { "Idempotency-Key": crypto.randomUUID() },
+  });
+};
+export const listDocuments = (orgId, params) => request(`/orgs/${orgId}/documents?${qs(params)}`);
+export const listDocumentsCursor = (orgId, params) =>
+  request(`/orgs/${orgId}/documents/cursor?${qs(params)}`);
+export const getDocument = (orgId, docId) => request(`/orgs/${orgId}/documents/${docId}`);
+export const renameDocument = (orgId, docId, title) =>
+  request(`/orgs/${orgId}/documents/${docId}`, { method: "PATCH", body: { title } });
+export const deleteDocument = (orgId, docId) =>
+  request(`/orgs/${orgId}/documents/${docId}`, { method: "DELETE" });
+
+// ---------- Versions ----------
+export const listVersions = (orgId, docId) => request(`/orgs/${orgId}/documents/${docId}/versions`);
+export const createVersion = (orgId, docId, storage_path, size_bytes) =>
+  request(`/orgs/${orgId}/documents/${docId}/versions`, {
+    method: "POST",
+    body: { storage_path, size_bytes },
+  });
+
+// ---------- Tags ----------
+export const listTags = (orgId) => request(`/orgs/${orgId}/tags`);
+export const createTag = (orgId, name) => request(`/orgs/${orgId}/tags`, { method: "POST", body: { name } });
+export const listDocTags = (orgId, docId) => request(`/orgs/${orgId}/documents/${docId}/tags`);
+export const attachTag = (orgId, docId, tag_id) =>
+  request(`/orgs/${orgId}/documents/${docId}/tags`, { method: "POST", body: { tag_id } });
+export const detachTag = (orgId, docId, tagId) =>
+  request(`/orgs/${orgId}/documents/${docId}/tags/${tagId}`, { method: "DELETE" });
+
+// ---------- Search & Assistant ----------
+export const searchDocs = (orgId, q, limit, offset) =>
+  request(`/orgs/${orgId}/search?${qs({ q, limit, offset })}`);
+export const askAssistant = (orgId, question) =>
+  request(`/orgs/${orgId}/assistant/ask`, { method: "POST", body: { question } });

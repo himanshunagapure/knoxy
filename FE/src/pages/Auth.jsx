@@ -14,11 +14,8 @@ export default function Auth({ onLogin }) {
       const user = await run(() => api.register(email, password));
       if (user) { setMode("login"); setOk("Account created! Please log in."); }
     } else {
-      const data = await run(() => api.login(email, password));
-      if (data) {
-        api.session.set(data);
-        onLogin(data);
-      }
+      const user = await run(() => api.login(email, password));
+      if (user) onLogin(user);
     }
   }
 
