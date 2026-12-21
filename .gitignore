@@ -8,12 +8,22 @@ __pycache__/
 .coverage
 htmlcov/
 
-.ruff_cache/
-.idea/
-.vscode/
-
-*.log
-.DS_Store
-
 # Uploaded document files
 storage/documents/
+
+# React / Node
+node_modules/
+dist/
+.vite/
+
+# IDE
+.vscode/
+.idea/
+.ruff_cache/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
