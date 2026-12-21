@@ -7,9 +7,11 @@ from app.models.user import User
 from app.schemas.organization import (
     OrganizationCreate,
     OrganizationResponse,
+    OrganizationListResponse,
 )
 from app.services.organization_service import (
     create_organization_for_user,
+    list_organizations_for_user,
     OrganizationCreationError,
 )
 
@@ -44,3 +46,27 @@ def create_organization_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         )
+
+@router.get(
+    "",
+    response_model=list[OrganizationListResponse],
+)
+def list_organizations_endpoint(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    organizations = list_organizations_for_user(
+        db=db,
+        current_user=current_user,
+    )
+
+    return [
+        {
+            "id": organization.id,
+            "name": organization.name,
+            "slug": organization.slug,
+            "created_at": organization.created_at,
+            "role": role,
+        }
+        for organization, role in organizations
+    ]

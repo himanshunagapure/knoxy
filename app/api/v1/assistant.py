@@ -1,3 +1,4 @@
+
 from uuid import UUID
 
 from fastapi import (
@@ -5,6 +6,7 @@ from fastapi import (
     Depends,
     HTTPException,
     status,
+    Request,
 )
 
 from sqlalchemy.orm import Session
@@ -32,6 +34,8 @@ from app.services.ai.assistant_service import (
 from app.services.ai.llm_service import (
     LLMConfigurationError,
     LLMGenerationError,
+    LLMRateLimitError,
+    LLMTimeoutError,
 )
 
 from app.services.ai.reranker_service import RerankerError
@@ -49,6 +53,7 @@ router = APIRouter()
 def ask_assistant_endpoint(
     org_id: UUID,
     payload: AssistantAskRequest,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -58,6 +63,7 @@ def ask_assistant_endpoint(
             org_id=org_id,
             current_user=current_user,
             question=payload.question,
+            request_id=request.state.request_id,
         )
 
     except (
@@ -67,22 +73,39 @@ def ask_assistant_endpoint(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(exc),
-        )
+        ) from exc
 
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
-        )
+        ) from exc
 
     except LLMConfigurationError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        )
+            detail="The knowledge assistant is not configured correctly.",
+        ) from exc
 
-    except (LLMGenerationError, RerankerError, AssistantError):
+    except LLMRateLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="The AI service is busy. Please try again later.",
+            headers={"Retry-After": "10"},
+        ) from exc
+
+    except LLMTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="The AI service did not respond in time.",
+        ) from exc
+
+    except (
+        LLMGenerationError,
+        RerankerError,
+        AssistantError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="The knowledge assistant is temporarily unavailable.",
-        )
+        ) from exc

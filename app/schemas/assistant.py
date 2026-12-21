@@ -1,6 +1,7 @@
+
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field
 
 
 class AssistantAskRequest(BaseModel):
@@ -25,5 +26,12 @@ class AssistantAskResponse(BaseModel):
     question: str
     answer: str
     sources: list[AssistantSource]
+
     citations_used: list[int] = Field(default_factory=list)
+
     retrieved_count: int
+    relevant_count: int
+
+    citation_valid: bool
+    invalid_citations: list[str] = Field(default_factory=list)
+    citation_coverage: float

@@ -83,7 +83,7 @@ def process_document(payload: dict) -> dict:
     # 1. Validate the job data
     org_id, document_id, version, event_id = _parse_payload(payload)
 
-    #2. Take a lock in Redis for this exact (org, document, version). 
+    #2. Take a lock in Redis for this exact (org, document, version).
     # If another worker already holds it → skip. (No two workers process the same file at once.)
     lock = acquire_document_lock(org_id, document_id, version)
     if lock is None:
@@ -138,16 +138,17 @@ def process_document(payload: dict) -> dict:
             raise DocumentVersionNotFound(
                 "Document/version was not found in this organization."
             )
+
         # 5. Set status → processing
         _set_status(org_id, document_id, "processing")
-        
+
         # 6. Extract text
         extracted_text = extract_document_text(
             storage_path=context["storage_path"],
             file_type=context["file_type"],
         )
 
-        #7. Chunk Text 
+        #7. Chunk Text
         chunks = chunk_text(extracted_text)
 
         if not chunks:
@@ -199,7 +200,7 @@ def process_document(payload: dict) -> dict:
         )
 
         _set_status(org_id, document_id, "ready")
-      
+
         # Schedule AI indexing independently.
         # Failure here must not make document ingestion fail.
         enqueue_document_embedding(
@@ -207,7 +208,7 @@ def process_document(payload: dict) -> dict:
             document_id=document_id,
             version=version,
         )
-        
+
         logger.info(
             "Document ingestion completed: org=%s document=%s "
             "version=%s chunks=%s",

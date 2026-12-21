@@ -117,7 +117,12 @@ class Settings:
             "RERANKER_DEVICE",
             "cpu",
         )
-
+        # Minimum BGE reranker score accepted as relevant.
+        # This is an initial value and must be calibrated using
+        # your own labelled evaluation questions.
+        self.rag_min_reranker_score: float = float(
+            os.getenv("RAG_MIN_RERANKER_SCORE", "-8.0")
+        )
         # ---------------------------------------------------------
         # Gemini configuration
         # ---------------------------------------------------------
@@ -138,5 +143,26 @@ class Settings:
 
         self.gemini_max_output_tokens: int = int(
             os.getenv("GEMINI_MAX_OUTPUT_TOKENS", "2048")
+        )
+
+        # Gemini retry configuration.
+        self.gemini_max_retries: int = int(
+            os.getenv("GEMINI_MAX_RETRIES", "3")
+        )
+
+        self.gemini_retry_base_seconds: float = float(
+            os.getenv("GEMINI_RETRY_BASE_SECONDS", "1.0")
+        )
+
+        # Citation validation.
+        self.rag_require_citations: bool = _str_to_bool(
+            os.getenv("RAG_REQUIRE_CITATIONS"),
+            default=True,
+        )
+
+        # Logging.
+        self.ai_log_question: bool = _str_to_bool(
+            os.getenv("AI_LOG_QUESTION"),
+            default=False,
         )
 settings = Settings()

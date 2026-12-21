@@ -1,0 +1,12 @@
+
+[
+  {
+    "question": "What are the skills of Denice Harris?",
+    "answer": "Paste the actual assistant answer here.",
+    "source_ids": ["S1", "S2"],
+    "relevance_score": 5,
+    "factual_correctness_score": 5,
+    "citation_support_score": 5,
+    "review_notes": "Replace these example scores after checking the answer against the source documents."
+  }
+]

@@ -40,20 +40,37 @@ Make sure all three database services are running before starting the applicatio
 | Redis | localhost | 6379 |
 | FastAPI | 127.0.0.1 | 8000 |
 
-## 3. Clone and open the project
+## 3. Pre-Run
+deactivate
+source .venv313/Scripts/activate
 
-Open PowerShell and navigate to your project directory.
+Powershell:
+### Terminal 1 – FastAPI backend
+uvicorn app.main:app --reload
 
-```powershell
-cd D:\Knoxy
-```
 
-If cloning the repository for the first time:
+Handles frontend API requests: login, registration, organizations, documents, search, assistant, etc.
 
-```powershell
-git clone <YOUR_REPOSITORY_URL>
-cd Knoxy
-```
+http://127.0.0.1:8000
+
+### Terminal 2 – Outbox dispatcher
+python -m scripts.dispatch_outbox
+
+
+Continuously checks PostgreSQL for pending document-upload events and publishes them to the ingestion queue in Redis. The default polling interval is 5 seconds.
+
+### Terminal 3 – Document ingestion worker
+python -m scripts.run_worker
+
+
+Processes uploaded documents, extracts text from PDF/DOCX/TXT files, creates chunks and saves them in MongoDB. It also schedules embedding jobs.
+
+### Terminal 4 – Embedding worker
+python -m scripts.run_embedding_worker
+
+
+Loads BGE-M3, generates embeddings from document chunks and stores vectors in Qdrant.
+
 
 ## 4. Create and activate the virtual environment
 

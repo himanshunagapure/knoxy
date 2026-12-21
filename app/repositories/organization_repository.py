@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.organization import Organization
-
+from app.models.membership import Membership
 
 def get_organization_by_slug(db: Session, slug: str):
     statement = select(Organization).where(
@@ -40,3 +40,21 @@ def create_organization(
     db.flush()
 
     return organization
+
+def get_user_organizations(
+    db: Session,
+    user_id,
+):
+    statement = (
+        select(Organization, Membership.role)
+        .join(
+            Membership,
+            Membership.org_id == Organization.id,
+        )
+        .where(
+            Membership.user_id == user_id
+        )
+        .order_by(Organization.created_at.desc())
+    )
+
+    return db.execute(statement).all()

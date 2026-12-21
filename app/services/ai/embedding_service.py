@@ -3,6 +3,7 @@ import logging
 from functools import lru_cache
 from math import isfinite
 from typing import Any
+from unittest.mock import patch
 
 from app.core.config import settings
 
@@ -18,12 +19,12 @@ def get_embedding_model():
     """
     Load BGE-M3 once and reuse it.
 
-    The model is loaded lazily, so importing the Knoxy API
-    does not immediately consume model memory.
+    Configure the CPU backend before loading the model.
+    Force eager attention for stable CPU inference.
     """
-
     try:
         import torch
+        from transformers import AutoModel
         from FlagEmbedding import BGEM3FlagModel
 
         device = settings.embedding_device
@@ -33,17 +34,64 @@ def get_embedding_model():
                 "CUDA was requested but no CUDA-compatible GPU is available."
             )
 
+        if device == "cpu":
+            # Configure CPU BEFORE loading BGE-M3.
+            torch.set_num_threads(1)
+
+            try:
+                torch.set_num_interop_threads(1)
+            except RuntimeError:
+                # Inter-op threads may already have been initialized.
+                logger.debug("PyTorch inter-op threads already initialized.")
+
+            # Disable MKL-DNN CPU backend.
+            torch.backends.mkldnn.enabled = False
+
+            logger.info(
+                "PyTorch CPU configuration: threads=%s, MKLDNN=%s",
+                torch.get_num_threads(),
+                torch.backends.mkldnn.enabled,
+            )
+
         logger.info(
             "Loading embedding model %s on %s",
             settings.embedding_model_name,
             device,
         )
 
-        model = BGEM3FlagModel(
-            settings.embedding_model_name,
-            use_fp16=device.startswith("cuda"),
-            devices=device,
-        )
+        if device == "cpu":
+            # FlagEmbedding's internal loader does not expose
+            # attn_implementation directly. Force eager attention.
+            original_from_pretrained = AutoModel.from_pretrained
+
+            def load_with_eager_attention(*args, **kwargs):
+                kwargs["attn_implementation"] = "eager"
+                return original_from_pretrained(*args, **kwargs)
+
+            with patch.object(
+                AutoModel,
+                "from_pretrained",
+                side_effect=load_with_eager_attention,
+            ):
+                model = BGEM3FlagModel(
+                    settings.embedding_model_name,
+                    use_fp16=False,
+                    devices=device,
+                    batch_size=settings.embedding_batch_size,
+                    return_dense=True,
+                    return_sparse=False,
+                    return_colbert_vecs=False,
+                )
+        else:
+            model = BGEM3FlagModel(
+                settings.embedding_model_name,
+                use_fp16=True,
+                devices=device,
+                batch_size=settings.embedding_batch_size,
+                return_dense=True,
+                return_sparse=False,
+                return_colbert_vecs=False,
+            )
 
         logger.info("Embedding model loaded successfully.")
 
@@ -63,7 +111,6 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
 
     Returns one 1024-dimensional vector per input text.
     """
-
     if not isinstance(texts, list):
         raise ValueError("texts must be a list.")
 
@@ -79,6 +126,11 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
     try:
         model = get_embedding_model()
 
+        logger.info(
+            "Starting BGE-M3 encode. Text count: %s",
+            len(texts),
+        )
+
         output: dict[str, Any] = model.encode(
             texts,
             batch_size=settings.embedding_batch_size,
@@ -87,6 +139,8 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
             return_sparse=False,
             return_colbert_vecs=False,
         )
+
+        logger.info("BGE-M3 encode completed successfully.")
 
         dense_vectors = output["dense_vecs"]
 
@@ -104,7 +158,6 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
             )
 
         for index, vector in enumerate(vectors):
-
             if len(vector) != settings.embedding_vector_size:
                 raise EmbeddingError(
                     f"Invalid vector dimensions at index {index}. "
@@ -124,13 +177,13 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
 
     except Exception as exc:
         logger.exception("Embedding generation failed.")
-        raise EmbeddingError("Could not generate embeddings.") from exc
+        raise EmbeddingError(
+            "Could not generate embeddings."
+        ) from exc
 
 
 def embed_query(query: str) -> list[float]:
-    """
-    Generate a dense embedding for a user's search question.
-    """
+    """Generate a dense embedding for a user's search question."""
 
     if not isinstance(query, str) or not query.strip():
         raise ValueError("Query must not be empty.")

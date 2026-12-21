@@ -70,6 +70,8 @@ def rerank_chunks(
 
         scores = reranker.compute_score(
             pairs,
+            batch_size=4,
+            max_length=512,
             normalize=False,
         )
 

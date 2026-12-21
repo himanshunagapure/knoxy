@@ -25,3 +25,12 @@ class OrganizationResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+class OrganizationListResponse(BaseModel):
+    id: UUID
+    name: str
+    slug: str
+    created_at: datetime
+    role: str
+
+    model_config = ConfigDict(from_attributes=True)

@@ -8,6 +8,7 @@ from app.models.user import User
 from app.repositories.organization_repository import (
     get_organization_by_slug,
     create_organization,
+    get_user_organizations,
 )
 from app.repositories.membership_repository import (
     create_membership,
@@ -85,3 +86,12 @@ def create_organization_for_user(
     except Exception:
         db.rollback()
         raise
+
+def list_organizations_for_user(
+    db: Session,
+    current_user: User,
+):
+    return get_user_organizations(
+        db=db,
+        user_id=current_user.id,
+    )

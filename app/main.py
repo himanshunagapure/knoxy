@@ -14,6 +14,8 @@ from app.api.v1.search import router as search_router
 
 from app.api.v1.assistant import router as assistant_router
 
+from app.middleware.request_logging import request_logging_middleware
+
 #Application factory pattern
 def create_app() -> FastAPI:
     """Create and configure the Knoxy FastAPI application."""
@@ -73,6 +75,8 @@ def create_app() -> FastAPI:
         prefix="/api/v1",
         tags=["Intelligent Knowledge Assistant"],
     )
+    # Your responses will now include a header like: X-Request-ID: 6a77e7f8-...
+    app.middleware("http")(request_logging_middleware)
 
     @app.get("/")
     def home():
