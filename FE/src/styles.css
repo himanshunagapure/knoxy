@@ -39,7 +39,9 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 
 .badge { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 12px; background: #e5e7eb; }
 .badge.ready, .badge.connected, .badge.admin { background: #dcfce7; color: var(--ok); }
-.badge.processing, .badge.pending, .badge.editor { background: #fef3c7; color: var(--warn); }
+.badge.processing, .badge.pending, .badge.editor, .badge.queued, .badge.ready_without_graph { background: #fef3c7; color: var(--warn); }
+.badge.completed { background: #dcfce7; color: var(--ok); }
+.badge.not_started, .badge.disabled, .badge.unknown, .badge.not_ready { background: #e5e7eb; color: #4b5563; }
 .badge.failed, .badge.unavailable { background: #fee2e2; color: var(--bad); }
 .badge.viewer { background: #e0e7ff; color: var(--primary); }
 .tag { display: inline-block; background: #eef2ff; color: var(--primary); padding: 2px 9px; border-radius: 99px; font-size: 12px; margin: 2px 4px 2px 0; }

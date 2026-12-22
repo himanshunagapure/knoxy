@@ -5,12 +5,13 @@ import { Msg, useAction } from "../components.jsx";
 export default function Assistant({ activeOrg }) {
   const [question, setQuestion] = useState("");
   const [history, setHistory] = useState([]); // newest first
+  const [useGraph, setUseGraph] = useState(true);
   const a = useAction();
 
   async function ask(e) {
     e.preventDefault();
-    const r = await a.run(() => api.askAssistant(activeOrg.id, question));
-    if (r) { setHistory([r, ...history]); setQuestion(""); }
+    const r = await a.run(() => api.askAssistant(activeOrg.id, question, useGraph));
+    if (r) { setHistory([{ ...r, useGraph }, ...history]); setQuestion(""); }
   }
 
   if (!activeOrg) return <p className="muted">Select or create an organization first.</p>;
@@ -19,7 +20,7 @@ export default function Assistant({ activeOrg }) {
     <>
       <h2>AI Knowledge Assistant</h2>
       <p className="muted">
-        RAG pipeline: hybrid retrieval (keyword + vector) → rank fusion → reranker → LLM answer with citations.
+        RAG pipeline: hybrid retrieval (keyword + vector + knowledge graph) → rank fusion → reranker → LLM answer with citations.
         Answers are based only on your organization's documents.
       </p>
 
@@ -27,6 +28,9 @@ export default function Assistant({ activeOrg }) {
         <Msg error={a.error} />
         <form className="row" onSubmit={ask}>
           <input className="grow" placeholder="Ask a question about your documents…" value={question} onChange={(e) => setQuestion(e.target.value)} minLength={2} maxLength={2000} required />
+          <label>
+            <input type="checkbox" checked={useGraph} onChange={(e) => setUseGraph(e.target.checked)} /> Use knowledge graph
+          </label>
           <button disabled={a.loading}>{a.loading ? "Thinking..." : "Ask"}</button>
         </form>
       </div>
@@ -41,10 +45,24 @@ export default function Assistant({ activeOrg }) {
             <span className={`badge ${r.citation_valid ? "ready" : "failed"}`}>
               {r.citation_valid ? "citations valid" : "invalid citations"}
             </span>
+            <span className="badge">graph {r.useGraph ? "on" : "off"}</span>
             <span className="badge">coverage {(r.citation_coverage * 100).toFixed(0)}%</span>
             <span className="badge">retrieved {r.retrieved_count}</span>
             <span className="badge">relevant {r.relevant_count}</span>
           </div>
+
+          {r.graph_facts?.length > 0 && (
+            <>
+              <h3 style={{ marginTop: 16 }}>Graph connections given to the model</h3>
+              <ul>
+                {r.graph_facts.map((f, j) => (
+                  <li key={j}>
+                    {f.source} <span className="tag">{f.relation.replaceAll("_", " ").toLowerCase()}</span> {f.target} [{f.citation_id}]
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
 
           {r.sources.length > 0 && (
             <>
