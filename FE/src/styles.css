@@ -9,7 +9,7 @@ h1, h2, h3 { margin: 0 0 12px; }
 h2 { font-size: 20px; } h3 { font-size: 16px; }
 
 .layout { display: flex; min-height: 100vh; }
-.sidebar { width: 220px; background: #111827; color: #fff; padding: 20px 12px; display: flex; flex-direction: column; gap: 4px; }
+.sidebar { width: 220px; background: #2b0738; color: #fff; padding: 20px 12px; display: flex; flex-direction: column; gap: 4px; }
 .sidebar .logo { font-size: 22px; font-weight: 700; padding: 0 10px 16px; }
 .sidebar button.nav { background: none; border: 0; color: #cbd5e1; text-align: left; padding: 10px; border-radius: 8px; cursor: pointer; font-size: 14px; }
 .sidebar button.nav:hover { background: #1f2937; }

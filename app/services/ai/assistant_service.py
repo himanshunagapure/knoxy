@@ -98,6 +98,7 @@ def ask_organization_assistant(
     current_user: User,
     question: str,
     request_id: str | None = None,
+    use_graph: bool = True,
 ) -> dict[str, Any]:
 
     normalized_question = " ".join(question.split())
@@ -122,6 +123,7 @@ def ask_organization_assistant(
             db=db,
             org_id=org_id,
             query=normalized_question,
+            use_graph=use_graph,
         )
 
         if not candidates:
@@ -162,7 +164,9 @@ def ask_organization_assistant(
             if chunk["reranker_score"] >= settings.rag_min_reranker_score
         ]
 
-        if not relevant_chunks:
+        selected_chunks = _select_chunks(reranked_chunks, relevant_chunks)
+
+        if not selected_chunks:
             logger.info(
                 "Assistant found no sufficiently relevant chunks.",
                 extra={
@@ -177,10 +181,6 @@ def ask_organization_assistant(
                 normalized_question,
                 len(candidates),
             )
-
-        selected_chunks = relevant_chunks[
-            :settings.rag_result_limit
-        ]
 
         # 6. Build the exact context sent to Gemini.
         context, included_chunks = build_llm_context(
@@ -212,6 +212,13 @@ def ask_organization_assistant(
                 "reranker_score": chunk["reranker_score"],
                 "retrieval_sources": chunk["retrieval_sources"],
             })
+
+        # Relationships that were actually sent to the model.
+        graph_facts = [
+            {**fact, "citation_id": chunk["citation_id"]}
+            for chunk in included_chunks
+            for fact in chunk.get("graph_facts", [])
+        ]
 
         valid_source_ids = {
             source["citation_id"]
@@ -262,6 +269,7 @@ def ask_organization_assistant(
                     "references. Please try rephrasing your question."
                 ),
                 "sources": sources,
+                "graph_facts": graph_facts,
                 "citations_used": [],
                 "retrieved_count": len(candidates),
                 "relevant_count": len(relevant_chunks),
@@ -302,6 +310,7 @@ def ask_organization_assistant(
             "question": normalized_question,
             "answer": citation_result["answer"],
             "sources": sources,
+            "graph_facts": graph_facts,
             "citations_used": citation_result["citations_used"],
             "retrieved_count": len(candidates),
             "relevant_count": len(relevant_chunks),
@@ -334,6 +343,19 @@ def ask_organization_assistant(
         ) from exc
 
 
+def _select_chunks(reranked: list[dict], relevant: list[dict]) -> list[dict]:
+    """
+    Top relevant chunks, keeping a few slots for graph hits. A linking chunk
+    can score low on its own, so reserved hits skip the score threshold.
+    """
+    limit = settings.rag_result_limit
+    reserved = [
+        c for c in reranked if "graph" in c.get("retrieval_sources", [])
+    ][:min(settings.graph_reserved_slots, limit)]
+    others = [c for c in relevant if c not in reserved]
+    return others[:limit - len(reserved)] + reserved
+
+
 def _empty_response(
     question: str,
     retrieved_count: int,
@@ -344,6 +366,7 @@ def _empty_response(
         "question": question,
         "answer": NO_ANSWER,
         "sources": [],
+        "graph_facts": [],
         "citations_used": [],
         "retrieved_count": retrieved_count,
         "relevant_count": 0,

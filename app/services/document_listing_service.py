@@ -14,6 +14,8 @@ from app.services.authorization_service import (
     authorize_organization_action,
 )
 
+from app.services.pipeline_status_service import add_pipeline_status
+
 from app.repositories.document_listing_repository import (
     get_documents_page,
     get_documents_cursor_page,
@@ -107,7 +109,7 @@ def list_documents_page(
     )
 
     return {
-        "items": documents,
+        "items": add_pipeline_status(org_id, documents),
         "total": total,
         "limit": limit,
         "offset": offset,
@@ -159,7 +161,7 @@ def list_documents_cursor(
         next_cursor = encode_cursor(documents[-1])
 
     return {
-        "items": documents,
+        "items": add_pipeline_status(org_id, documents),
         "next_cursor": next_cursor,
         "has_more": has_more,
     }

@@ -63,6 +63,7 @@ def ask_assistant_endpoint(
             org_id=org_id,
             current_user=current_user,
             question=payload.question,
+            use_graph=payload.use_graph,
             request_id=request.state.request_id,
         )
 

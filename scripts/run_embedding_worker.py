@@ -1,4 +1,4 @@
-# We deliberately use a separate process so you can run ingestion and embedding workers independently.
+
 import logging
 import os
 import socket
@@ -9,7 +9,6 @@ from app.core.queue import (
     embedding_queue,
     rq_redis_connection,
 )
-
 
 logging.basicConfig(
     level=logging.INFO,
@@ -32,6 +31,8 @@ def main():
         f"knoxy-embedding-worker-{socket.gethostname()}"
     )
 
+    worker = None
+
     logger.info("Starting Knoxy embedding worker.")
 
     try:
@@ -49,14 +50,23 @@ def main():
         worker.work(with_scheduler=True)
 
     except KeyboardInterrupt:
-        logger.info("Embedding worker stopped.")
+        logger.info("Keyboard interrupt received. Shutting down.")
 
     except Exception:
         logger.exception("Embedding worker failed.")
         raise
 
     finally:
-        rq_redis_connection.close()
+        try:
+            rq_redis_connection.close()
+            logger.info("Embedding worker shutdown complete.")
+
+        except Exception:
+            logger.exception(
+                "Failed to close Redis connection."
+            )
+
+        logger.info("Embedding worker shutdown complete.")
 
 
 if __name__ == "__main__":

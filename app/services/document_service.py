@@ -11,6 +11,7 @@ from uuid import UUID
 from fastapi import UploadFile
 from sqlalchemy.orm import Session
 
+from app.services.graph_job_service import remove_document_graph
 from app.models.user import User
 from app.models.documents import Document
 
@@ -489,6 +490,7 @@ def delete_document(
         
         repo_delete_document(db, document)
         db.commit()
+        remove_document_graph(org_id, document_id)
 
     except Exception:
         db.rollback()
