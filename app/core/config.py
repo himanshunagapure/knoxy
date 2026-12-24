@@ -137,23 +137,81 @@ class Settings:
         # Reranker configuration
         # ---------------------------------------------------------
 
+        # English-only cross-encoder. Used only when both the query and
+        # retrieved passages are confidently identified as English.
+        self.reranker_english_model_name: str = os.getenv(
+            "RERANKER_ENGLISH_MODEL_NAME",
+            "cross-encoder/ettin-reranker-68m-v1",
+        )
+
+        # Cross-lingual reranker. Queries and passages may be in different
+        # languages. Hindi and Marathi are included in the default allowlist.
+        self.reranker_multilingual_model_name: str = os.getenv(
+            "RERANKER_MULTILINGUAL_MODEL_NAME",
+            "Horizon-Labs/multilingual-reranker-small",
+        )
+
+        # Keep the existing BGE reranker available as a fallback for
+        # unsupported or uncertain languages. RERANKER_MODEL_NAME is kept
+        # as a legacy alias so existing .env files continue to work.
         """ 
         Multilingual: Works with multilingual enterprise documents.
         Cross-encoder architecture: Evaluates the query and passage together.
         BGE-M3 foundation: Fits naturally alongside our embedding model.
         """
-        self.reranker_model_name: str = os.getenv(
-            "RERANKER_MODEL_NAME",
-            "BAAI/bge-reranker-v2-m3",
+        self.reranker_fallback_model_name: str = os.getenv(
+            "RERANKER_FALLBACK_MODEL_NAME",
+            os.getenv("RERANKER_MODEL_NAME", "BAAI/bge-reranker-v2-m3"),
         )
+        self.reranker_model_name: str = self.reranker_fallback_model_name
 
         self.reranker_device: str = os.getenv(
             "RERANKER_DEVICE",
             "cpu",
         )
-        # Minimum BGE reranker score accepted as relevant.
-        # This is an initial value and must be calibrated using
-        # your own labelled evaluation questions.
+
+        self.reranker_batch_size: int = int(
+            os.getenv("RERANKER_BATCH_SIZE", "4")
+        )
+
+        self.reranker_english_max_length: int = int(
+            os.getenv("RERANKER_ENGLISH_MAX_LENGTH", "512")
+        )
+        # The multilingual model was trained with 384 tokens per pair.
+        self.reranker_multilingual_max_length: int = int(
+            os.getenv("RERANKER_MULTILINGUAL_MAX_LENGTH", "384")
+        )
+        self.reranker_fallback_max_length: int = int(
+            os.getenv("RERANKER_FALLBACK_MAX_LENGTH", "512")
+        )
+
+        # Conservative default allowlist: languages with published evaluation
+        # rows in the model card, plus Marathi as requested for Knoxy. Extend
+        # this setting only for languages you intend to serve with this model.
+        # Any detected language outside this set uses the BGE fallback.
+        default_multilingual_languages = (
+            "ar,bn,bg,cs,da,de,es,fa,fi,fr,hi,id,it,ja,ko,mr,nl,no,pt,ro,"
+            "ru,sr,sv,sw,te,th,yo,zh"
+        )
+        self.reranker_multilingual_languages: set[str] = {
+            language.strip().lower()
+            for language in os.getenv(
+                "RERANKER_MULTILINGUAL_LANGUAGES",
+                default_multilingual_languages,
+            ).split(",")
+            if language.strip()
+        }
+
+        self.reranker_language_min_probability: float = float(
+            os.getenv("RERANKER_LANGUAGE_MIN_PROBABILITY", "0.80")
+        )
+        self.reranker_language_min_chars: int = int(
+            os.getenv("RERANKER_LANGUAGE_MIN_CHARS", "12")
+        )
+
+        # Keep the existing permissive default. Scores are raw cross-encoder
+        # logits for all three models; calibrate this threshold on Knoxy's
+        # labelled RAG evaluation set before tightening it.
         self.rag_min_reranker_score: float = float(
             os.getenv("RAG_MIN_RERANKER_SCORE", "-8.0")
         )
