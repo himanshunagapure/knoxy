@@ -37,3 +37,10 @@ embedding_queue = Queue(
     connection=rq_redis_connection,
     default_timeout=3600,
 )
+
+# knowledge graph jobs
+graph_queue = Queue(
+    name="document_graph",
+    connection=rq_redis_connection,
+    default_timeout=3600,
+)

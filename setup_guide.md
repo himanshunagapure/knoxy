@@ -44,6 +44,12 @@ Make sure all three database services are running before starting the applicatio
 deactivate
 source .venv313/Scripts/activate
 
+uvicorn app.main:app --reload
+python -m scripts.dispatch_outbox
+python -m scripts.run_worker
+python -m scripts.run_embedding_worker
+python -m scripts.run_graph_worker
+
 Powershell:
 ### Terminal 1 – FastAPI backend
 uvicorn app.main:app --reload

@@ -2,7 +2,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from app.schemas.document import DocumentResponse
+from app.schemas.document import DocumentListItem
 
 
 DocumentStatus = Literal[
@@ -20,7 +20,7 @@ DocumentFileType = Literal[
 
 
 class DocumentListResponse(BaseModel):
-    items: list[DocumentResponse]
+    items: list[DocumentListItem]
     total: int
     limit: int
     offset: int
@@ -28,6 +28,6 @@ class DocumentListResponse(BaseModel):
 
 
 class DocumentCursorListResponse(BaseModel):
-    items: list[DocumentResponse]
+    items: list[DocumentListItem]
     next_cursor: str | None
     has_more: bool

@@ -7,7 +7,7 @@ export function Msg({ error, ok }) {
   return null;
 }
 
-export const Badge = ({ value }) => <span className={`badge ${value}`}>{value}</span>;
+export const Badge = ({ value, label }) => <span className={`badge ${value}`}>{label ?? value}</span>;
 
 export function Modal({ title, onClose, children }) {
   return (

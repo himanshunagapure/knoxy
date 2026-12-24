@@ -23,6 +23,10 @@ from app.services.ai.retrieval_service import (
     retrieve_semantic_chunks,
 )
 
+from app.services.ai.graph_retrieval_service import (
+    retrieve_graph_chunks,
+)
+
 from app.services.ai.rrf_service import (
     reciprocal_rank_fusion,
 )
@@ -55,8 +59,10 @@ def _lexical_chunk_score(
     This function helps prioritize their individual chunks.
     """
 
+    # list of words
     chunk_terms = _query_terms(chunk_text)
 
+    # Length of unique terms present in both the query and the chunk.
     return len(query_terms.intersection(chunk_terms))
 
 
@@ -148,9 +154,10 @@ def retrieve_hybrid_chunks(
     db: Session,
     org_id: UUID,
     query: str,
+    use_graph: bool = True,
 ) -> list[dict[str, Any]]:
     """
-    Retrieve semantic and keyword candidates, then combine using RRF.
+    Retrieve semantic, keyword and graph candidates, then combine using RRF.
     """
 
     semantic_chunks = retrieve_semantic_chunks(
@@ -168,13 +175,24 @@ def retrieve_hybrid_chunks(
         query=query,
     )
 
+    graph_chunks = (
+        retrieve_graph_chunks(query=query, org_id=org_id) if use_graph else []
+    )
+
     fused_chunks = reciprocal_rank_fusion(
         ranked_lists=[
             semantic_chunks,
             keyword_chunks,
+            graph_chunks,
         ],
         k=settings.rag_rrf_k,
     )
+
+    # RRF keeps the first copy of a chunk, so re-attach graph facts.
+    graph_facts = {_chunk_key(c): c["graph_facts"] for c in graph_chunks}
+    for item in fused_chunks:
+        if _chunk_key(item) in graph_facts:
+            item["graph_facts"] = graph_facts[_chunk_key(item)]
 
     if not fused_chunks:
         return []

@@ -38,6 +38,13 @@ def build_llm_context(
         if not text:
             continue
 
+        facts = chunk.get("graph_facts")
+        if facts:
+            lines = "\n".join(
+                f"- {f['source']} {f['relation']} {f['target']}" for f in facts
+            )
+            text = f"Relationships:\n{lines}\n\n{text}"
+
         source_number = len(included_chunks) + 1
         citation_id = f"S{source_number}"
 

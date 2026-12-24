@@ -1,8 +1,31 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as api from "../api";
 import { Msg, Badge, Modal, useAction, fmtDate } from "../components.jsx";
 
 const LIMIT = 5;
+
+// Pipeline stages shown next to each document.
+const STEP_LABELS = {
+  not_started: "not started", queued: "queued", processing: "processing",
+  completed: "done", failed: "failed", disabled: "off", unknown: "?",
+};
+const AI_LABELS = { ready: "Ready", ready_without_graph: "Ready (graph pending)", not_ready: "Not ready", unknown: "?" };
+
+const graphLabel = (d) =>
+  d.graph_status === "processing" && d.graph_chunks_total > 0
+    ? `processing ${d.graph_chunks_done}/${d.graph_chunks_total}`
+    : STEP_LABELS[d.graph_status] ?? d.graph_status;
+
+// Still moving through the pipeline? A just-uploaded document has no job record yet.
+function isBusy(d) {
+  const running = ["queued", "processing"];
+  const recent = Date.now() - new Date(d.created_at).getTime() < 5 * 60 * 1000;
+  return (
+    d.status === "pending" || d.status === "processing" ||
+    running.includes(d.embedding_status) || running.includes(d.graph_status) ||
+    (recent && (d.embedding_status === "not_started" || d.graph_status === "not_started"))
+  );
+}
 
 export default function Documents({ activeOrg }) {
   const orgId = activeOrg?.id;
@@ -29,18 +52,34 @@ export default function Documents({ activeOrg }) {
   const list = useAction();
   const upload = useAction();
 
-  async function load() {
+  // quiet = background refresh: no loading state, errors ignored.
+  async function load(quiet = false) {
     if (!orgId) return;
     const base = { limit: LIMIT, status, file_type: fileType };
-    if (mode === "page") {
-      const r = await list.run(() => api.listDocuments(orgId, { ...base, offset, sort_by: sortBy, sort_order: sortOrder }));
-      if (r) { setDocs(r.items); setTotal(r.total); setHasNext(r.has_next); }
+    const call = mode === "page"
+      ? () => api.listDocuments(orgId, { ...base, offset, sort_by: sortBy, sort_order: sortOrder })
+      : () => api.listDocumentsCursor(orgId, { ...base, cursor: cursors[cursors.length - 1] });
+    let r;
+    if (quiet) {
+      try { r = await call(); } catch { return; }
     } else {
-      const cursor = cursors[cursors.length - 1];
-      const r = await list.run(() => api.listDocumentsCursor(orgId, { ...base, cursor }));
-      if (r) { setDocs(r.items); setNextCursor(r.next_cursor); setHasNext(r.has_more); setTotal(null); }
+      r = await list.run(call);
     }
+    if (!r) return;
+    setDocs(r.items);
+    if (mode === "page") { setTotal(r.total); setHasNext(r.has_next); }
+    else { setNextCursor(r.next_cursor); setHasNext(r.has_more); setTotal(null); }
   }
+
+  // Refresh every 4 seconds while any document on this page is still being processed.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  const busy = docs.some(isBusy);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setInterval(() => loadRef.current(true), 4000);
+    return () => clearInterval(timer);
+  }, [busy]);
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [orgId, mode, offset, cursors, status, fileType, sortBy, sortOrder]);
 
@@ -49,7 +88,7 @@ export default function Documents({ activeOrg }) {
 
   async function handleUpload(e) {
     e.preventDefault();
-    const doc = await upload.run(() => api.uploadDocument(orgId, file, title), "Uploaded! Background workers will now process it (status: pending → processing → ready).");
+    const doc = await upload.run(() => api.uploadDocument(orgId, file, title), "Uploaded! Background workers will now process it (ingestion, then embedding and knowledge graph; this page refreshes by itself).");
     if (doc) { setFile(null); setTitle(""); e.target.reset(); resetPaging(); load(); }
   }
 
@@ -103,19 +142,22 @@ export default function Documents({ activeOrg }) {
               </select>
             </>
           )}
-          <button className="ghost" onClick={load}>↻ Refresh</button>
+          <button className="ghost" onClick={() => load()}>↻ Refresh</button>
         </div>
 
         <Msg error={list.error} ok={list.ok} />
 
         <table>
-          <thead><tr><th>Title</th><th>Type</th><th>Status</th><th>Ver.</th><th>Created</th><th></th></tr></thead>
+          <thead><tr><th>Title</th><th>Type</th><th>Ingestion</th><th>Embedding</th><th>Graph</th><th>AI assistant</th><th>Ver.</th><th>Created</th><th></th></tr></thead>
           <tbody>
             {docs.map((d) => (
               <tr key={d.id}>
                 <td>{d.title}</td>
                 <td>{d.file_type}</td>
                 <td><Badge value={d.status} /></td>
+                <td><Badge value={d.embedding_status} label={STEP_LABELS[d.embedding_status]} /></td>
+                <td><Badge value={d.graph_status} label={graphLabel(d)} /></td>
+                <td><Badge value={d.ai_assistant} label={AI_LABELS[d.ai_assistant]} /></td>
                 <td>v{d.version}</td>
                 <td className="muted">{fmtDate(d.created_at)}</td>
                 <td className="row">
@@ -124,7 +166,7 @@ export default function Documents({ activeOrg }) {
                 </td>
               </tr>
             ))}
-            {docs.length === 0 && <tr><td colSpan="6" className="muted">No documents found.</td></tr>}
+            {docs.length === 0 && <tr><td colSpan="9" className="muted">No documents found.</td></tr>}
           </tbody>
         </table>
 
@@ -196,7 +238,10 @@ function DocumentDetails({ orgId, doc, onClose, onChanged }) {
   return (
     <Modal title="Document details" onClose={onClose}>
       <Msg error={a.error} ok={a.ok} />
-      <p className="muted">ID: {doc.id}<br />Status: <Badge value={doc.status} /> · Type: {doc.file_type}</p>
+      <p className="muted">
+        ID: {doc.id}<br />Type: {doc.file_type}<br />
+        Ingestion: <Badge value={doc.status} /> · Embedding: <Badge value={doc.embedding_status} label={STEP_LABELS[doc.embedding_status]} /> · Graph: <Badge value={doc.graph_status} label={graphLabel(doc)} /> · AI assistant: <Badge value={doc.ai_assistant} label={AI_LABELS[doc.ai_assistant]} />
+      </p>
 
       <h3>Rename</h3>
       <div className="row" style={{ marginBottom: 16 }}>

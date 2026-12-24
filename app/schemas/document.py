@@ -33,3 +33,16 @@ class DocumentResponse(BaseModel):
     created_by: UUID
     created_at: datetime
     version: int
+
+
+class DocumentListItem(DocumentResponse):
+    """A document plus how far the AI pipeline has got."""
+
+    # not_started | queued | processing | completed | failed | disabled | unknown
+    embedding_status: str = "unknown"
+    graph_status: str = "unknown"
+    graph_chunks_done: int = 0
+    graph_chunks_total: int = 0
+    # ready | ready_without_graph | not_ready | unknown
+    ai_assistant: str = "unknown"
+

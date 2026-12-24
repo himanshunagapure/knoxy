@@ -10,6 +10,7 @@ class AssistantAskRequest(BaseModel):
         max_length=2000,
         description="Question to ask the organization knowledge assistant.",
     )
+    use_graph: bool = True
 
 
 class AssistantSource(BaseModel):
@@ -22,10 +23,18 @@ class AssistantSource(BaseModel):
     retrieval_sources: list[str]
 
 
+class GraphFact(BaseModel):
+    source: str
+    relation: str
+    target: str
+    citation_id: str
+
+
 class AssistantAskResponse(BaseModel):
     question: str
     answer: str
     sources: list[AssistantSource]
+    graph_facts: list[GraphFact] = Field(default_factory=list)
 
     citations_used: list[int] = Field(default_factory=list)
 

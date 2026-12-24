@@ -43,6 +43,7 @@ def get_mongo_collection(collection_name: str):
         "processing_results",
         "dead_letters",
         "embedding_jobs",
+        "graph_jobs",
     }
 
     if collection_name not in allowed_collections:

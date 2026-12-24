@@ -168,5 +168,5 @@ export const detachTag = (orgId, docId, tagId) =>
 // ---------- Search & Assistant ----------
 export const searchDocs = (orgId, q, limit, offset) =>
   request(`/orgs/${orgId}/search?${qs({ q, limit, offset })}`);
-export const askAssistant = (orgId, question) =>
-  request(`/orgs/${orgId}/assistant/ask`, { method: "POST", body: { question } });
+export const askAssistant = (orgId, question, useGraph = true) =>
+  request(`/orgs/${orgId}/assistant/ask`, { method: "POST", body: { question, use_graph: useGraph } });

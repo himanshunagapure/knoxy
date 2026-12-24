@@ -77,7 +77,12 @@ class Settings:
         # ---------------------------------------------------------
         # AI embedding configuration
         # ---------------------------------------------------------
-
+        """ 
+        Why this model?
+        Multilingual support: Can represent text across multiple languages.
+        1024-dimensional dense vectors: Provides rich semantic representations for retrieval.
+        Open-weight model: Can be self-hosted rather than depending on a paid embedding API.
+        """
         self.embedding_model_name: str = os.getenv(
             "EMBEDDING_MODEL_NAME",
             "BAAI/bge-m3",
@@ -132,6 +137,11 @@ class Settings:
         # Reranker configuration
         # ---------------------------------------------------------
 
+        """ 
+        Multilingual: Works with multilingual enterprise documents.
+        Cross-encoder architecture: Evaluates the query and passage together.
+        BGE-M3 foundation: Fits naturally alongside our embedding model.
+        """
         self.reranker_model_name: str = os.getenv(
             "RERANKER_MODEL_NAME",
             "BAAI/bge-reranker-v2-m3",
@@ -182,6 +192,19 @@ class Settings:
         self.rag_require_citations: bool = _str_to_bool(
             os.getenv("RAG_REQUIRE_CITATIONS"),
             default=True,
+        )
+
+        # Knowledge graph (Neo4j AuraDB). Off when NEO4J_URI is empty.
+        self.neo4j_uri: str = os.getenv("NEO4J_URI", "")
+        self.neo4j_user: str = os.getenv("NEO4J_USERNAME", "neo4j")
+        self.neo4j_password: str = os.getenv("NEO4J_PASSWORD", "")
+        self.neo4j_database: str = os.getenv("NEO4J_DATABASE", "")
+        self.graph_enabled: bool = bool(self.neo4j_uri)
+        self.graph_batch_size: int = int(os.getenv("GRAPH_BATCH_SIZE", "8"))
+        self.graph_chunk_limit: int = int(os.getenv("GRAPH_CHUNK_LIMIT", "10"))
+        self.graph_reserved_slots: int = int(os.getenv("GRAPH_RESERVED_SLOTS", "2"))
+        self.graph_max_output_tokens: int = int(
+            os.getenv("GRAPH_MAX_OUTPUT_TOKENS", "16384")
         )
 
         # Logging.
